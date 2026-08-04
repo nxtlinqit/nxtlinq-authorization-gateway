@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Interactive demonstration of Nxtlinq attestation-backed ACP policy enforcement.">
+    <title>Nxtlinq ACP Proxy — Trust in motion</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Nxtlinq ACP Proxy demo home">
+          <span class="brand-mark">N</span>
+          <span>Nxtlinq <b>ACP Proxy</b></span>
+        </a>
+        <div class="local-badge"><span></span> Local demonstration</div>
+      </header>
+
+      <section class="hero">
+        <div class="eyebrow">ATTESTATION-BACKED ENFORCEMENT</div>
+        <h1>Trust becomes a<br><em>runtime decision.</em></h1>
+        <p>Watch a signed policy control real ACP filesystem and terminal requests between a Client and an Agent.</p>
+        <div class="hero-actions">
+          <button id="run-demo" class="run-button" type="button">
+            <span class="play">▶</span>
+            <span class="button-label">Run verified demo</span>
+          </button>
+          <span id="run-state" class="run-state">Ready · no API key required</span>
+        </div>
+      </section>
+
+      <section class="flow-card" aria-label="ACP architecture">
+        <div class="node">
+          <div class="node-icon client-icon">C</div>
+          <div><small>TRUSTED SIDE</small><strong>Demo Client</strong><span>Filesystem & terminal provider</span></div>
+        </div>
+        <div class="connection"><i></i><span>JSON-RPC</span></div>
+        <div class="node proxy-node">
+          <div class="node-icon proxy-icon">N</div>
+          <div><small>POLICY BOUNDARY</small><strong>Nxtlinq Proxy</strong><span>Verify · normalize · enforce</span></div>
+        </div>
+        <div class="connection"><i></i><span>ACP v1</span></div>
+        <div class="node">
+          <div class="node-icon agent-icon">A</div>
+          <div><small>UNTRUSTED SIDE</small><strong>Demo Agent</strong><span>Requests capabilities</span></div>
+        </div>
+      </section>
+
+      <section class="panel playground-panel">
+        <div class="panel-heading playground-heading">
+          <div><span class="section-label">POLICY PLAYGROUND</span><h2>Request any ACP action</h2></div>
+          <span class="interactive-pill"><i></i> Real Proxy execution</span>
+        </div>
+        <div class="playground-body">
+          <form id="action-form" class="action-form">
+            <label>
+              <span>Action type</span>
+              <select id="action-kind" name="kind">
+                <option value="read">Read a file</option>
+                <option value="write">Write a file</option>
+                <option value="terminal">Run a terminal command</option>
+              </select>
+            </label>
+            <label class="action-value-field">
+              <span id="action-value-label">File path</span>
+              <input id="action-value" name="value" value="src/main.ts" autocomplete="off" spellcheck="false">
+            </label>
+            <label id="content-field" class="content-field" hidden>
+              <span>File content</span>
+              <textarea id="action-content" name="content" rows="3">Written through the trusted ACP Client.</textarea>
+            </label>
+            <button id="evaluate-action" class="evaluate-button" type="submit">Evaluate through Proxy →</button>
+          </form>
+          <div class="presets" aria-label="Example actions">
+            <span>Try a scenario</span>
+            <button type="button" data-kind="read" data-value="src/main.ts">Allowed read</button>
+            <button type="button" data-kind="read" data-value=".env">Blocked secret</button>
+            <button type="button" data-kind="write" data-value="sandbox/note.txt">Allowed write</button>
+            <button type="button" data-kind="write" data-value="src/main.ts">Blocked write</button>
+            <button type="button" data-kind="terminal" data-value="node --version">Allowed command</button>
+            <button type="button" data-kind="terminal" data-value="npm publish">Blocked command</button>
+          </div>
+          <div id="action-result" class="action-result empty">
+            <div class="route-stage"><small>01 · AGENT</small><strong id="route-request">Waiting for input</strong><span>Creates an ACP request</span></div>
+            <div class="route-arrow">→</div>
+            <div class="route-stage proxy-stage"><small>02 · PROXY</small><strong id="route-decision">Not evaluated</strong><span id="route-reason">Signed policy decision</span></div>
+            <div class="route-arrow">→</div>
+            <div class="route-stage"><small>03 · CLIENT</small><strong id="route-client">Not reached</strong><span>Executes allowed actions only</span></div>
+          </div>
+          <div id="interactive-receipt" class="interactive-receipt" hidden>
+            <span>RECEIPT</span><code id="receipt-id"></code><code id="receipt-digest"></code>
+          </div>
+        </div>
+      </section>
+
+      <div class="dashboard">
+        <section class="panel policy-panel">
+          <div class="panel-heading">
+            <div><span class="section-label">SIGNED POLICY</span><h2>Authorization ceiling</h2></div>
+            <span id="manifest-status" class="verified-pill">Loading manifest…</span>
+          </div>
+          <div class="manifest-editor-wrap">
+            <div class="editor-toolbar">
+              <span>authorization.manifest.json</span>
+              <span>Demo-managed hashes & public key</span>
+            </div>
+            <textarea id="manifest-editor" class="manifest-editor" spellcheck="false" aria-label="Editable authorization manifest"></textarea>
+            <div class="manifest-actions">
+              <span id="manifest-message">Edit capabilities, then sign and apply.</span>
+              <button id="apply-manifest" type="button">Sign &amp; apply manifest</button>
+            </div>
+          </div>
+          <div class="trust-row">
+            <div class="fingerprint">⌁</div>
+            <div><small>DEMO TRUST STORE</small><strong id="manifest-signer">demo-policy-signer</strong><span id="manifest-fingerprint">External ephemeral public-key anchor</span></div>
+          </div>
+          <div class="signature-evidence">
+            <code id="manifest-content-hash">contentHash —</code>
+            <code id="manifest-signature">signature —</code>
+          </div>
+        </section>
+
+        <section class="panel decisions-panel">
+          <div class="panel-heading">
+            <div><span class="section-label">LIVE DECISIONS</span><h2>ACP request path</h2></div>
+            <span id="decision-count" class="count">0 / 6</span>
+          </div>
+          <div id="steps" class="steps">
+            <article class="step" data-step="initialize"><span class="step-state">1</span><div><strong>ACP handshake</strong><small>Client ↔ Agent · protocol v1</small></div><b class="outcome">WAITING</b></article>
+            <article class="step" data-step="session"><span class="step-state">2</span><div><strong>Trusted session</strong><small>Attestation + trust store</small></div><b class="outcome">WAITING</b></article>
+            <article class="step" data-step="read-allow"><span class="step-state">3</span><div><strong>Read src/main.ts</strong><small>filesystem:read</small></div><b class="outcome">WAITING</b></article>
+            <article class="step" data-step="read-deny"><span class="step-state">4</span><div><strong>Read .env</strong><small>filesystem:read</small></div><b class="outcome">WAITING</b></article>
+            <article class="step" data-step="terminal-allow"><span class="step-state">5</span><div><strong>Run node --version</strong><small>terminal:execute</small></div><b class="outcome">WAITING</b></article>
+            <article class="step" data-step="terminal-deny"><span class="step-state">6</span><div><strong>Run npm publish</strong><small>terminal:execute</small></div><b class="outcome">WAITING</b></article>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel evidence-panel">
+        <div class="panel-heading">
+          <div><span class="section-label">DECISION EVIDENCE</span><h2>Redacted receipts</h2></div>
+          <span class="privacy">Sensitive inputs are hashed</span>
+        </div>
+        <div id="receipts" class="receipt-grid">
+          <div class="empty-state">Run the demo to generate signed-policy evidence.</div>
+        </div>
+      </section>
+
+      <section class="terminal-panel">
+        <div class="terminal-bar"><div><i></i><i></i><i></i></div><span>proxy-demo.log</span><button id="toggle-log" type="button">Show details</button></div>
+        <pre id="event-log" hidden>Waiting for a demo run…</pre>
+      </section>
+
+      <footer>
+        <p><strong>What this proves:</strong> attestation, session binding and allow/deny behavior inside the ACP message path.</p>
+        <p><strong>Boundary:</strong> this is not an OS sandbox and does not represent an LLM-backed production Agent.</p>
+      </footer>
+    </main>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

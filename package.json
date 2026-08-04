@@ -1,0 +1,44 @@
+{
+  "name": "@nxtlinq/acp-proxy",
+  "version": "0.1.0",
+  "description": "Attestation-backed policy enforcement proxy for ACP agents",
+  "type": "module",
+  "main": "dist/runtime.js",
+  "types": "dist/runtime.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js",
+      "default": "./dist/runtime.js"
+    }
+  },
+  "bin": {
+    "nxtlinq-acp-proxy": "./bin/nxtlinq-acp-proxy.mjs",
+    "nxtlinq-buzz-demo-agent": "./bin/nxtlinq-buzz-demo-agent.mjs"
+  },
+  "scripts": {
+    "build": "tsc",
+    "demo": "npm run build && node examples/demo-client.mjs",
+    "demo:buzz-agent": "npm run build && node examples/buzz-demo-launcher.mjs",
+    "demo:web": "npm run build && node examples/web-demo-server.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepare": "npm run build"
+  },
+  "files": ["dist", "bin", "examples", "docs", "README.md"],
+  "keywords": ["nxtlinq", "attest", "acp", "proxy", "policy"],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@nxtlinq/attest": "^2.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nxtlinqit/nxtlinq-acp-proxy.git"
+  }
+}
