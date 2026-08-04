@@ -13,8 +13,8 @@
     }
   },
   "bin": {
-    "nxtlinq-acp-proxy": "./bin/nxtlinq-acp-proxy.mjs",
-    "nxtlinq-buzz-demo-agent": "./bin/nxtlinq-buzz-demo-agent.mjs"
+    "nxtlinq-acp-proxy": "bin/nxtlinq-acp-proxy.mjs",
+    "nxtlinq-buzz-demo-agent": "bin/nxtlinq-buzz-demo-agent.mjs"
   },
   "scripts": {
     "build": "tsc",
@@ -39,6 +39,9 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/nxtlinqit/nxtlinq-acp-proxy.git"
+    "url": "git+https://github.com/nxtlinqit/nxtlinq-acp-proxy.git"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
