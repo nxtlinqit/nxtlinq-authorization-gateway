@@ -33,6 +33,7 @@ export interface JsonRpcResponse {
 export type JsonRpcMessage = JsonRpcRequest | JsonRpcNotification | JsonRpcResponse;
 
 export type ProxyMode = 'observe' | 'acp-enforce';
+export type AuthorizationMode = 'observe' | 'enforce';
 
 export interface NormalizedAction {
   readonly capability: string;

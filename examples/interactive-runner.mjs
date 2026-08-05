@@ -22,8 +22,9 @@ import {
 
 const examplesDirectory = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(examplesDirectory, '..');
-const proxyBin = resolve(
-  process.env.NXTLINQ_ACP_PROXY_BIN ?? join(packageRoot, 'bin', 'nxtlinq-acp-proxy.mjs'),
+const gatewayBin = resolve(
+  process.env.NXTLINQ_AUTHORIZATION_GATEWAY_BIN
+    ?? join(packageRoot, 'bin', 'nxtlinq-authorization-gateway.mjs'),
 );
 const interactiveAgent = join(examplesDirectory, 'interactive-agent.mjs');
 
@@ -31,7 +32,7 @@ export const DEFAULT_PLAYGROUND_MANIFEST = Object.freeze({
   name: 'nxtlinq-interactive-demo-agent',
   version: '1.0.0',
   scope: ['tool:Search'],
-  aud: ['nxtlinq-acp-proxy'],
+  aud: ['nxtlinq-authorization-gateway'],
   capabilities: [
     {
       type: 'filesystem:read',
@@ -149,6 +150,7 @@ async function createFixture(
     join(projectRoot, 'nxtlinq', 'agent.manifest.json'),
     JSON.stringify({
       ...authorization,
+      signerKeyId: authority.keyId,
       issuedAt: 1,
       publicKey: authority.publicKey.trim(),
       contentHash: 'pending',
@@ -273,10 +275,10 @@ export async function runInteractiveAction(input, options = {}) {
   const action = validateInteractiveAction(input);
   const data = await createFixture(options.manifest, options.authority);
   const child = spawn(process.execPath, [
-    proxyBin,
+    gatewayBin,
     '--project', data.projectRoot,
     '--trust-store', data.trustStorePath,
-    '--audience', 'nxtlinq-acp-proxy',
+    '--audience', 'nxtlinq-authorization-gateway',
     '--mode', 'acp-enforce',
     '--receipt-dir', data.receiptDirectory,
     '--', process.execPath, interactiveAgent,

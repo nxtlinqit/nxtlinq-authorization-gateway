@@ -6,6 +6,7 @@ import {
 import type {
   NormalizedAction,
   PolicyDecision,
+  AuthorizationMode,
   ProxyMode,
   SessionPolicy,
 } from '../types.js';
@@ -39,9 +40,9 @@ function toAuthorizationAction(action: NormalizedAction): AuthorizationAction {
   };
 }
 
-/** ACP compatibility adapter over the protocol-neutral attest evaluator. */
+/** Protocol-neutral adapter over the shared attest authorization evaluator. */
 export class PolicyEvaluator {
-  constructor(private readonly mode: ProxyMode) {}
+  constructor(private readonly mode: ProxyMode | AuthorizationMode) {}
 
   evaluate(policy: SessionPolicy | undefined, action: NormalizedAction): PolicyDecision {
     if (this.mode === 'observe') {

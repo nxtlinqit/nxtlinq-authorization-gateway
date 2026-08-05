@@ -2,10 +2,10 @@
 # yarn lockfile v1
 
 
-"@nxtlinq/attest@^2.2.0":
-  version "2.2.0"
-  resolved "https://registry.yarnpkg.com/@nxtlinq/attest/-/attest-2.2.0.tgz#97ea48d7456903a6b49395bc690bf37fb8de83fe"
-  integrity sha512-gv+LVIlkpozB0/pBBcdHr0R+awVHUTBl0AVZASk0xbgBIv82aLplMeqLLuoejuGgsv5lGgrfW6o+fB7I8b46IQ==
+"@nxtlinq/attest@^3.0.0":
+  version "3.0.0"
+  resolved "https://registry.yarnpkg.com/@nxtlinq/attest/-/attest-3.0.0.tgz#1205c24ccf490b940d2ea48a7ffc2b2f7ac7c52c"
+  integrity sha512-EO6UTbwVobfKmNZkCV0br4BSA+MnunOEmOy4FnHudJ7vuRqmb9nyn1PCERKH9b8NqP5QmhkcoGW3P3j/VfwiaQ==
 
 "@types/node@^20.0.0":
   version "20.19.43"

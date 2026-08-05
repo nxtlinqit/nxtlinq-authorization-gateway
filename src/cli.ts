@@ -8,9 +8,11 @@ import { SessionManager } from './proxy/session.js';
 import { runProxyTransport } from './proxy/transport.js';
 import { PolicyEvaluator } from './policy/evaluator.js';
 import { ReceiptWriter, type ReceiptSigner } from './receipt/writer.js';
+import { AcpAuthorizationAdapter } from './adapters/acp/adapter.js';
 import type { ProxyMode } from './types.js';
 
 interface CliOptions {
+  adapter: 'acp';
   projectRoot?: string;
   trustStorePath?: string;
   expectedAudience: string;
@@ -26,10 +28,10 @@ interface CliOptions {
 }
 
 function usage(): string {
-  return `nxtlinq-acp-proxy - attestation-backed ACP policy enforcement
+  return `nxtlinq-authorization-gateway - attestation-backed authorization boundary
 
 Usage:
-  nxtlinq-acp-proxy [options] -- downstream-agent [args...]
+  nxtlinq-authorization-gateway [options] -- downstream-runtime [args...]
 
 Required options:
   --project <path>             Attested project root.
@@ -37,8 +39,9 @@ Required options:
   --receipt-dir <path>         Decision receipt output directory.
 
 Options:
-  --audience <value>           Signed audience (default: nxtlinq-acp-proxy).
-  --mode <value>               observe or acp-enforce (default: acp-enforce).
+  --adapter <value>            Protocol adapter (currently: acp; default: acp).
+  --audience <value>           Signed audience (default: nxtlinq-authorization-gateway).
+  --mode <value>               observe or enforce; acp-enforce is an alias.
   --receipt-private-key <path> Ed25519 key for independently signed receipts.
   --receipt-key-id <value>     Receipt signer identity.
   --require-signed-receipts    Fail startup unless a receipt signer is set.
@@ -51,7 +54,8 @@ Options:
 
 function parseArgs(args: string[]): CliOptions | undefined {
   const options: CliOptions = {
-    expectedAudience: 'nxtlinq-acp-proxy',
+    adapter: 'acp',
+    expectedAudience: 'nxtlinq-authorization-gateway',
     mode: 'acp-enforce',
     requireSignedReceipts: false,
     maxMessageBytes: 1024 * 1024,
@@ -78,6 +82,10 @@ function parseArgs(args: string[]): CliOptions | undefined {
     if (!value) throw new Error(`${arg} requires a value`);
     index += 1;
     switch (arg) {
+      case '--adapter':
+        if (value !== 'acp') throw new Error('--adapter currently supports only acp');
+        options.adapter = value;
+        break;
       case '--project': options.projectRoot = value; break;
       case '--trust-store': options.trustStorePath = value; break;
       case '--audience': options.expectedAudience = value; break;
@@ -91,10 +99,10 @@ function parseArgs(args: string[]): CliOptions | undefined {
         options.passEnvironment.push(value);
         break;
       case '--mode':
-        if (value !== 'observe' && value !== 'acp-enforce') {
-          throw new Error('--mode must be observe or acp-enforce');
+        if (value !== 'observe' && value !== 'enforce' && value !== 'acp-enforce') {
+          throw new Error('--mode must be observe or enforce');
         }
-        options.mode = value;
+        options.mode = value === 'enforce' ? 'acp-enforce' : value;
         break;
       case '--max-message-bytes':
         options.maxMessageBytes = Number(value);
@@ -145,6 +153,7 @@ async function main(): Promise<void> {
     sessions,
     new PolicyEvaluator(options.mode),
     receipts,
+    new AcpAuthorizationAdapter(),
   );
 
   const [command, ...commandArgs] = options.downstream;

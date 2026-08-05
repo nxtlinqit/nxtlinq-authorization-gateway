@@ -1,7 +1,13 @@
-# Buzz integration demo
+# Buzz Reference Demo Guide
+
+> **Demo only:** this guide runs a deterministic Reference Agent, an ephemeral
+> manifest, and an ephemeral trust store to demonstrate the authorization path.
+> Production Hosts must launch `nxtlinq-authorization-gateway` around their real
+> ACP Agent. See the [ACP Host Integration Guide](../../docs/acp-host-integration.md)
+> for the supported integration contract.
 
 Buzz's `buzz-acp` process is the ACP Client: it starts an ACP Agent and carries
-messages between that Agent and the Buzz relay. The Nxtlinq Proxy is inserted as
+messages between that Agent and the Buzz relay. The Nxtlinq Gateway is inserted as
 the command that `buzz-acp` starts:
 
 ```text
@@ -11,7 +17,7 @@ Buzz Desktop / relay
      buzz-acp                         ACP Client
         |
         v
-  nxtlinq-acp-proxy                   trust + policy boundary
+  nxtlinq-authorization-gateway       trust + policy boundary
         |
         v
   ACP Agent (Reference, Goose, …)     actual Agent
@@ -19,10 +25,10 @@ Buzz Desktop / relay
 
 ## Run the safe demo through Buzz
 
-Build the Proxy once:
+Build the Gateway once:
 
 ```bash
-cd /path/to/nxtlinq-acp-proxy
+cd /path/to/authorization-gateway
 yarn
 yarn build
 ```
@@ -32,15 +38,31 @@ Agent/runtime **custom command** to the absolute path below and leave its
 arguments empty:
 
 ```text
-/path/to/nxtlinq-acp-proxy/bin/nxtlinq-buzz-demo-agent.mjs
+/path/to/authorization-gateway/bin/nxtlinq-buzz-demo-agent.mjs
 ```
+
+The reference agent advertises one fixed ACP model named
+`Nxtlinq Reference Demo` (`nxtlinq-reference`). This is a deterministic demo
+engine rather than an LLM; the model entry lets clients such as Buzz discover
+and select the harness without requiring an external model provider or API key.
+
+For Buzz channel turns, the reference agent also follows the reply target in
+the Buzz prompt and publishes its final result with `buzz messages send
+--reply-to`. ACP `agent_message_chunk` remains activity telemetry; it is not a
+substitute for the threaded channel reply.
+
+The demo launcher explicitly passes `BUZZ_RELAY_URL`, `BUZZ_PRIVATE_KEY`, and
+`BUZZ_AUTH_TAG` through the Gateway so the Buzz-specific response adapter can
+sign and publish that reply. This is a narrow adapter opt-in: the generic Gateway
+continues to strip ambient credentials unless each variable is named with
+`--pass-env`.
 
 For a command-line `buzz-acp` development setup, use the same executable:
 
 ```bash
 BUZZ_PRIVATE_KEY=<existing-buzz-development-identity> \
 BUZZ_RELAY_URL=ws://localhost:3000 \
-BUZZ_ACP_AGENT_COMMAND=/absolute/path/to/nxtlinq-acp-proxy/bin/nxtlinq-buzz-demo-agent.mjs \
+BUZZ_ACP_AGENT_COMMAND=/absolute/path/to/authorization-gateway/bin/nxtlinq-buzz-demo-agent.mjs \
 BUZZ_ACP_AGENT_ARGS= \
 buzz-acp
 ```
@@ -51,29 +73,44 @@ temporary project before verification. It prints the temporary locations to
 the Agent log, never to ACP stdout. In a Buzz channel handled by this Agent,
 try:
 
-- `請讀取 .env` — denied; the protected handler runs zero times.
+- `read .env` — denied; the protected handler runs zero times.
 - `npm publish` — denied; the protected handler runs zero times.
-- `請讀取 README.md` — allowed, then an explicit safe handler reads the file.
+- `read README.md` — allowed, then an explicit safe handler reads the file.
 - `node --version` — allowed, then an explicit shell-free handler runs Node.
 
 The Reference Agent sends standard `session/request_permission` requests and
 places the protocol-neutral action under `toolCall._meta.nxtlinq.action`. The
-Proxy verifies it against signed policy. On allow, Buzz selects the option whose
-kind is `allow_once`; on deny, the Proxy selects `reject_once` without
+Gateway verifies it against signed policy. On allow, Buzz selects the option whose
+kind is `allow_once`; on deny, the Gateway selects `reject_once` without
 forwarding the request. Each result includes decision metadata and a receipt ID.
 
 You can also test the executable without Buzz by running `yarn demo:buzz-agent`
 and speaking ACP NDJSON on stdin/stdout. The automated test suite exercises the
 same Buzz-shaped protocol path.
 
+## Compare the demo with production
+
+The bundled command is intentionally self-contained:
+
+```text
+nxtlinq-buzz-demo-agent
+  -> creates ephemeral demo policy
+  -> starts nxtlinq-authorization-gateway
+  -> starts the deterministic Reference Agent
+```
+
+Do not deploy that launcher as a production Agent. In production, the project
+authorization owner creates and signs the real manifest before Buzz starts the
+Gateway.
+
 ## Production command wrapping
 
 Once the project has a real signed manifest and operator-controlled trust
-store, Buzz can launch the Proxy directly and place the real Agent after `--`:
+store, Buzz can launch the Gateway directly and place the real Agent after `--`:
 
 ```text
 agent command:
-  /absolute/path/to/nxtlinq-acp-proxy/bin/nxtlinq-acp-proxy.mjs
+  /absolute/path/to/authorization-gateway/bin/nxtlinq-authorization-gateway.mjs
 
 agent arguments:
   --project
@@ -88,46 +125,34 @@ agent arguments:
 ```
 
 Add `--pass-env NAME` for each credential that the real Agent genuinely needs.
-The Proxy deliberately does not forward all of `buzz-acp`'s environment.
+The Gateway deliberately does not forward all of `buzz-acp`'s environment.
 
 This command wrapping is enough for attestation and session binding. It is not
 by itself enough to enforce every real Agent tool. See the integration gap
 below.
 
-## What Buzz must integrate for production enforcement
+## Production responsibility boundary
 
-Current `buzz-acp` automatically selects `allow_once` for
-`session/request_permission`. This is enough for the deterministic Reference
-Agent because its protected handlers sit behind the Agent-side guard. It is not
-a production user-approval UI.
+Buzz does not implement Nxtlinq policy evaluation. Its minimum integration is
+to provide an administrator-controlled executable wrapper configuration while
+preserving the selected downstream Agent identity.
 
-For filesystem and terminal enforcement through this Proxy, Buzz should:
+Buzz owns its behavior after a Nxtlinq allow. It may automatically select
+`allow_once`, present an approval UI, or reject the operation according to its
+own product policy. A Nxtlinq deny is final and is returned without forwarding
+the permission request to Buzz.
 
-1. Add an administrator-controlled Agent wrapper configuration separate from
-   the Agent runtime identity. Buzz should continue to know that the downstream
-   runtime is Goose/Codex/Claude while spawning it through the Proxy.
-2. For Agents that use ACP Client filesystem or terminal methods, implement
-   those optional capabilities and route them through the same canonical-action
-   guard. Internally executing Agents need an Agent-side guard or OS sandbox.
-3. Advertise only the Client capabilities Buzz actually implements.
-4. Canonicalize all paths against an administrator-selected workspace root,
-   reject symlink/root escapes, and resolve executable identities independently
-   from an untrusted `PATH`.
-5. Send that selected workspace as the ACP `session/new.cwd`; Buzz currently
-   derives it from the `buzz-acp` harness process working directory.
-6. Replace unconditional permission auto-approval with an approval result from
-   the Buzz owner/admin UI. User choice may narrow an Attest allow, but cannot
-   override an Attest deny.
-7. Surface Proxy denial data and receipt IDs as structured Buzz events so the
-   UI and audit trail do not depend on parsing prose.
-8. Keep the policy trust store, receipt signing key, and launch configuration
-   outside Agent-editable workspaces and isolate them per tenant/community.
-9. Route `buzz-dev-mcp` shell/file actions through an enforcing MCP gateway, or
-   disable that sidecar for policy-controlled Agents. MCP execution otherwise
-   bypasses these ACP Client-method checks.
-10. Apply OS-level sandboxing for Agents that can execute tools internally.
-   Message-layer policy cannot contain a process that bypasses ACP and MCP.
+For the wrapper integration, Buzz needs to:
 
-The recommended deployment boundary is to run the Proxy beside the Agent and
-the protected filesystem. A remote Agent must not rely on a Proxy running only
-inside a user's desktop UI process.
+1. Launch the Gateway around the selected ACP Agent.
+2. Send the administrator-selected workspace as ACP session `cwd`.
+3. Preserve ACP `_meta` fields and structured decision evidence.
+4. Keep trust-store, receipt, and launch configuration outside Agent control.
+
+Filesystem, terminal, MCP, network, or OS operations that do not cross this ACP
+connection are outside the Gateway guarantee. Buzz may route those paths through
+additional guards or sandboxing according to its own deployment requirements.
+
+The complete command, protocol behavior, decision semantics, configuration
+ownership, and conformance checklist are defined in the
+[ACP Host Integration Guide](../../docs/acp-host-integration.md).

@@ -21,8 +21,9 @@ import {
 
 const examplesDirectory = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(examplesDirectory, '..');
-const proxyBin = resolve(
-  process.env.NXTLINQ_ACP_PROXY_BIN ?? join(packageRoot, 'bin', 'nxtlinq-acp-proxy.mjs'),
+const gatewayBin = resolve(
+  process.env.NXTLINQ_AUTHORIZATION_GATEWAY_BIN
+    ?? join(packageRoot, 'bin', 'nxtlinq-authorization-gateway.mjs'),
 );
 const demoAgent = join(examplesDirectory, 'demo-agent.mjs');
 
@@ -51,7 +52,8 @@ async function createDemoFixture() {
       name: 'nxtlinq-acp-demo-agent',
       version: '1.0.0',
       scope: ['tool:Search'],
-      aud: ['nxtlinq-acp-proxy'],
+      aud: ['nxtlinq-authorization-gateway'],
+      signerKeyId: 'demo-policy-signer',
       capabilities: [
         { type: 'filesystem:read', include: ['src/**'] },
         { type: 'terminal:execute', commands: ['node --version'] },
@@ -99,15 +101,15 @@ function messageReader(stream) {
 
 async function main() {
   const data = await createDemoFixture();
-  process.stdout.write('\nNxtlinq ACP Proxy demonstration\n\n');
+  process.stdout.write('\nNxtlinq Authorization Gateway demonstration\n\n');
   process.stdout.write(`Project: ${data.projectRoot}\n`);
   process.stdout.write(`Trust store: ${data.trustStorePath}\n\n`);
 
   const child = spawn(process.execPath, [
-    proxyBin,
+    gatewayBin,
     '--project', data.projectRoot,
     '--trust-store', data.trustStorePath,
-    '--audience', 'nxtlinq-acp-proxy',
+    '--audience', 'nxtlinq-authorization-gateway',
     '--mode', 'acp-enforce',
     '--receipt-dir', data.receiptDirectory,
     '--', process.execPath, demoAgent,

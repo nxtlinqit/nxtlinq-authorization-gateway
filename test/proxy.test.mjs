@@ -19,6 +19,7 @@ import {
 } from '@nxtlinq/attest';
 import {
   AcpPolicyRouter,
+  AuthorizationGateway,
   PolicyEvaluator,
   ReceiptWriter,
   SessionManager,
@@ -58,7 +59,8 @@ async function fixture() {
         { type: 'terminal:execute', commands: ['npm test'] },
         { type: 'mcp:connect', servers: ['github'] },
       ],
-      aud: ['nxtlinq-acp-proxy'],
+      aud: ['nxtlinq-authorization-gateway'],
+      signerKeyId: 'project-owner',
       issuedAt: 1,
       publicKey: keys.publicKeyPem.trim(),
       contentHash: 'pending',
@@ -67,7 +69,7 @@ async function fixture() {
   );
   await signAttestation({
     projectRoot,
-    signer: createEd25519PrivateKeySigner(keys.privateKeyPem, 'fixture-owner'),
+    signer: createEd25519PrivateKeySigner(keys.privateKeyPem, 'project-owner'),
   });
   const trustStorePath = join(configRoot, 'trust.json');
   writeFileSync(
@@ -83,7 +85,7 @@ function createRouter(data, mode = 'acp-enforce') {
   const sessions = new SessionManager({
     projectRoot: data.projectRoot,
     trustStorePath: data.trustStorePath,
-    expectedAudience: 'nxtlinq-acp-proxy',
+    expectedAudience: 'nxtlinq-authorization-gateway',
   });
   return new AcpPolicyRouter(
     mode,
@@ -217,6 +219,57 @@ test('trusted session enforces filesystem and terminal capabilities', async () =
   assert.equal(receipts.length, 7);
   assert.equal(receipts.some((value) => value.includes('must-not-be-receipted')), false);
   assert.equal(receipts.some((value) => value.includes('SECRET=not-for-receipts')), false);
+});
+
+test('protocol-neutral gateway binds a signed project and guards real handlers', async () => {
+  const data = await fixture();
+  const gateway = new AuthorizationGateway({
+    mode: 'enforce',
+    projectRoot: data.projectRoot,
+    trustStorePath: data.trustStorePath,
+    expectedAudience: 'nxtlinq-authorization-gateway',
+    receipts: { directory: data.receiptDirectory },
+  });
+  gateway.bindProjectSession('host-session', { cwd: data.projectRoot, mcpServers: [] });
+
+  let calls = 0;
+  const allowed = await gateway.authorizeActionAndExecute(
+    'host-session',
+    { type: 'filesystem:read', resource: join(data.projectRoot, 'src', 'main.ts') },
+    () => {
+      calls += 1;
+      return 'safe content';
+    },
+  );
+  const denied = await gateway.authorizeActionAndExecute(
+    'host-session',
+    { type: 'filesystem:read', resource: join(data.projectRoot, '.env') },
+    () => {
+      calls += 1;
+      return 'secret content';
+    },
+  );
+
+  assert.equal(allowed.executed, true);
+  assert.equal(allowed.value, 'safe content');
+  assert.equal(denied.executed, false);
+  assert.equal(denied.decision.reason, 'outside_scope');
+  assert.equal(calls, 1);
+});
+
+test('gateway trust-store verification does not require project public.key', async () => {
+  const data = await fixture();
+  unlinkSync(join(data.projectRoot, 'nxtlinq', 'public.key'));
+
+  const sessions = new SessionManager({
+    projectRoot: data.projectRoot,
+    trustStorePath: data.trustStorePath,
+    expectedAudience: 'nxtlinq-authorization-gateway',
+  });
+  const pending = sessions.prepareProject({ cwd: data.projectRoot, mcpServers: [] });
+  const policy = sessions.bind('external-trust-session', pending);
+
+  assert.equal(policy.signerKeyId, 'project-owner');
 });
 
 test('ACP permission requests use canonical actions and dynamic option IDs', async () => {
@@ -372,6 +425,18 @@ test('observe mode records but does not block out-of-scope actions', async () =>
   );
   assert.equal(receipt.reason, 'observe_only');
   assert.equal(receipt.decision, 'allow');
+});
+
+test('observe mode never permits an invalid session trust binding', async () => {
+  const data = await fixture();
+  const router = createRouter(data, 'observe');
+  const denied = router.routeClient(request('invalid-observe-session', 'session/new', {
+    cwd: data.configRoot,
+    mcpServers: [],
+  }));
+  assert.equal(denied.target, 'client');
+  assert.equal(denied.message.error.code, -32041);
+  assert.equal(denied.message.error.data.reason, 'invalid_request');
 });
 
 test('router correlates request IDs independently in both directions', async () => {

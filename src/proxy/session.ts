@@ -14,7 +14,6 @@ import { isRecord } from '../types.js';
 const PROTECTED_FILES = [
   'agent.manifest.json',
   'agent.manifest.sig',
-  'public.key',
 ] as const;
 
 interface PendingSessionPolicy {
@@ -29,6 +28,12 @@ export interface SessionManagerOptions {
   projectRoot: string;
   trustStorePath: string;
   expectedAudience?: string;
+}
+
+export interface ProjectSessionRequest {
+  readonly cwd: string;
+  readonly additionalDirectories?: readonly string[];
+  readonly mcpServers?: unknown;
 }
 
 function digest(parts: readonly (string | Buffer)[]): string {
@@ -110,15 +115,29 @@ export class SessionManager {
     if (!isAbsolute(params.cwd)) {
       throw new Error('session cwd must be absolute');
     }
-    const projectRoot = realpathSync(resolve(params.cwd));
+    return this.prepareProject({
+      cwd: params.cwd,
+      ...(params.additionalDirectories !== undefined
+        ? { additionalDirectories: params.additionalDirectories as unknown as readonly string[] }
+        : {}),
+      ...(params.mcpServers !== undefined ? { mcpServers: params.mcpServers } : {}),
+    });
+  }
+
+  /** Protocol-neutral host API for verifying a project before binding a session. */
+  prepareProject(request: ProjectSessionRequest): PendingSessionPolicy {
+    if (typeof request.cwd !== 'string' || request.cwd.length === 0 || !isAbsolute(request.cwd)) {
+      throw new Error('session cwd must be an absolute non-empty string');
+    }
+    const projectRoot = realpathSync(resolve(request.cwd));
     if (projectRoot !== this.configuredProjectRoot) {
       throw new Error('session cwd does not match the configured attested project');
     }
-    if (params.additionalDirectories !== undefined) {
-      if (!Array.isArray(params.additionalDirectories)) {
+    if (request.additionalDirectories !== undefined) {
+      if (!Array.isArray(request.additionalDirectories)) {
         throw new Error('additionalDirectories must be an array');
       }
-      if (params.additionalDirectories.length > 0) {
+      if (request.additionalDirectories.length > 0) {
         throw new Error('additionalDirectories require separately attested roots');
       }
     }
@@ -128,7 +147,7 @@ export class SessionManager {
       trustStore: loadTrustStore(this.trustStorePath),
       expectedAudience: this.expectedAudience,
     });
-    assertMcpServersAllowed(attestation, params.mcpServers);
+    assertMcpServersAllowed(attestation, request.mcpServers);
     return Object.freeze({
       projectRoot,
       attestation,

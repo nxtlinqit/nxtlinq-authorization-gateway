@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Interactive demonstration of Nxtlinq attestation-backed ACP policy enforcement.">
-    <title>Nxtlinq ACP Proxy — Trust in motion</title>
+    <title>Nxtlinq Authorization Gateway — Trust in motion</title>
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
@@ -12,9 +12,9 @@
     <div class="ambient ambient-two"></div>
     <main class="shell">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="Nxtlinq ACP Proxy demo home">
+        <a class="brand" href="/" aria-label="Nxtlinq Authorization Gateway demo home">
           <span class="brand-mark">N</span>
-          <span>Nxtlinq <b>ACP Proxy</b></span>
+          <span>Nxtlinq <b>Authorization Gateway</b></span>
         </a>
         <div class="local-badge"><span></span> Local demonstration</div>
       </header>
@@ -40,7 +40,7 @@
         <div class="connection"><i></i><span>JSON-RPC</span></div>
         <div class="node proxy-node">
           <div class="node-icon proxy-icon">N</div>
-          <div><small>POLICY BOUNDARY</small><strong>Nxtlinq Proxy</strong><span>Verify · normalize · enforce</span></div>
+          <div><small>POLICY BOUNDARY</small><strong>Nxtlinq Gateway</strong><span>Verify · normalize · enforce</span></div>
         </div>
         <div class="connection"><i></i><span>ACP v1</span></div>
         <div class="node">
@@ -86,7 +86,7 @@
           <div id="action-result" class="action-result empty">
             <div class="route-stage"><small>01 · AGENT</small><strong id="route-request">Waiting for input</strong><span>Creates an ACP request</span></div>
             <div class="route-arrow">→</div>
-            <div class="route-stage proxy-stage"><small>02 · PROXY</small><strong id="route-decision">Not evaluated</strong><span id="route-reason">Signed policy decision</span></div>
+            <div class="route-stage proxy-stage"><small>02 · GATEWAY</small><strong id="route-decision">Not evaluated</strong><span id="route-reason">Signed policy decision</span></div>
             <div class="route-arrow">→</div>
             <div class="route-stage"><small>03 · CLIENT</small><strong id="route-client">Not reached</strong><span>Executes allowed actions only</span></div>
           </div>
@@ -150,7 +150,7 @@
       </section>
 
       <section class="terminal-panel">
-        <div class="terminal-bar"><div><i></i><i></i><i></i></div><span>proxy-demo.log</span><button id="toggle-log" type="button">Show details</button></div>
+        <div class="terminal-bar"><div><i></i><i></i><i></i></div><span>gateway-demo.log</span><button id="toggle-log" type="button">Show details</button></div>
         <pre id="event-log" hidden>Waiting for a demo run…</pre>
       </section>
 

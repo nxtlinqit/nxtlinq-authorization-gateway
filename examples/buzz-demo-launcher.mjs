@@ -14,7 +14,7 @@ import {
 
 const examplesDirectory = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(examplesDirectory, '..');
-const proxyBin = join(packageRoot, 'bin', 'nxtlinq-acp-proxy.mjs');
+const gatewayBin = join(packageRoot, 'bin', 'nxtlinq-authorization-gateway.mjs');
 const demoAgent = join(examplesDirectory, 'buzz-demo-agent.mjs');
 
 async function createDemoPolicy() {
@@ -40,7 +40,8 @@ async function createDemoPolicy() {
       name: 'nxtlinq-buzz-demo-agent',
       version: '1.0.0',
       scope: ['tool:Search'],
-      aud: ['nxtlinq-acp-proxy'],
+      aud: ['nxtlinq-authorization-gateway'],
+      signerKeyId: keyId,
       capabilities: [
         {
           type: 'filesystem:read',
@@ -76,12 +77,21 @@ process.stderr.write(
 );
 
 const child = spawn(process.execPath, [
-  proxyBin,
+  gatewayBin,
   '--project', fixture.projectRoot,
   '--trust-store', fixture.trustStorePath,
-  '--audience', 'nxtlinq-acp-proxy',
+  '--audience', 'nxtlinq-authorization-gateway',
   '--mode', 'acp-enforce',
   '--receipt-dir', fixture.receiptDirectory,
+  // Buzz agents publish their final user-facing response with the Buzz CLI.
+  // The generic Proxy strips ambient credentials by default, so this
+  // Buzz-specific adapter opts in only the identity fields it needs.
+  '--pass-env', 'BUZZ_RELAY_URL',
+  '--pass-env', 'BUZZ_PRIVATE_KEY',
+  '--pass-env', 'BUZZ_AUTH_TAG',
+  // Optional test/deployment overrides; absent variables are simply omitted.
+  '--pass-env', 'BUZZ_CLI_COMMAND',
+  '--pass-env', 'BUZZ_REPLY_CAPTURE',
   '--', process.execPath, demoAgent,
 ], {
   cwd: fixture.projectRoot,

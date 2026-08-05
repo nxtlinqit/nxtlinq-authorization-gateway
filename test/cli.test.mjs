@@ -17,9 +17,9 @@ import {
   signAttestation,
 } from '@nxtlinq/attest';
 
-function proxyBinPath() {
-  return process.env.NXTLINQ_ACP_PROXY_BIN ??
-    join(process.cwd(), 'bin', 'nxtlinq-acp-proxy.mjs');
+function gatewayBinPath() {
+  return process.env.NXTLINQ_AUTHORIZATION_GATEWAY_BIN ??
+    join(process.cwd(), 'bin', 'nxtlinq-authorization-gateway.mjs');
 }
 
 async function cliFixture() {
@@ -41,7 +41,8 @@ async function cliFixture() {
       version: '1.0.0',
       scope: ['tool:Search'],
       capabilities: [{ type: 'filesystem:read', include: ['src/**'] }],
-      aud: ['nxtlinq-acp-proxy'],
+      aud: ['nxtlinq-authorization-gateway'],
+      signerKeyId: 'cli-owner',
       issuedAt: 1,
       publicKey: publicKey.trim(),
       contentHash: 'pending',
@@ -50,7 +51,7 @@ async function cliFixture() {
   );
   await signAttestation({
     projectRoot,
-    signer: createEd25519PrivateKeySigner(privateKey),
+    signer: createEd25519PrivateKeySigner(privateKey, 'cli-owner'),
   });
   const trustStorePath = join(configRoot, 'trust.json');
   writeFileSync(
@@ -78,7 +79,7 @@ test('CLI proxies an ACP child and returns blocked requests directly to the agen
   timeout: 10_000,
 }, async () => {
   const data = await cliFixture();
-  const binPath = proxyBinPath();
+  const binPath = gatewayBinPath();
   const fakeAgentPath = join(process.cwd(), 'test', 'fixtures', 'fake-agent.mjs');
   const child = spawn(process.execPath, [
     binPath,
@@ -129,7 +130,7 @@ test('CLI proxies an ACP child and returns blocked requests directly to the agen
 
 test('CLI reports downstream startup failure without hanging', { timeout: 10_000 }, async () => {
   const data = await cliFixture();
-  const binPath = proxyBinPath();
+  const binPath = gatewayBinPath();
   const result = spawnSync(process.execPath, [
     binPath,
     '--project', data.projectRoot,

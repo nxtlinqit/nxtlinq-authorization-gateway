@@ -1,7 +1,8 @@
-# Nxtlinq ACP Proxy
+# Nxtlinq Authorization Gateway
 
-`@nxtlinq/acp-proxy` is an attestation-backed policy enforcement proxy for the
-[Agent Client Protocol (ACP)](https://agentclientprotocol.com/). It runs
+`@nxtlinq/authorization-gateway` provides a protocol-neutral authorization boundary and a
+built-in adapter for the
+[Agent Client Protocol (ACP)](https://agentclientprotocol.com/). The ACP gateway runs
 between an ACP Client/IDE and a downstream ACP Agent, verifies the project's
 signed Nxtlinq attestation when a session starts, and applies that signed
 authorization ceiling to sensitive ACP requests.
@@ -10,7 +11,7 @@ authorization ceiling to sensitive ACP requests.
 ACP Client / IDE
       │ newline-delimited JSON-RPC over stdio
       ▼
-nxtlinq-acp-proxy
+nxtlinq-authorization-gateway
   ├─ @nxtlinq/attest verification
   ├─ session → signed policy binding
   ├─ protocol-neutral authorization core
@@ -24,16 +25,69 @@ Downstream ACP Agent
 The dependency is intentionally one-way:
 
 ```text
-@nxtlinq/acp-proxy ──depends on──> @nxtlinq/attest
+@nxtlinq/authorization-gateway ──depends on──> @nxtlinq/attest
 ```
 
 Attest remains usable by itself and contains no ACP methods, transports,
-sessions, or Proxy receipts.
+sessions, or Gateway receipts.
 
 The shared authorization decision comes from `@nxtlinq/attest`; this package is
 an ACP adapter around it. An MCP gateway or non-protocol runtime can translate
 its own operation into the same canonical action without depending on this
-Proxy.
+Gateway.
+
+## Documentation
+
+- [Role Guide](docs/role-guide.md) — what Host integrators, deployment
+  operators, project authorization owners, Agent providers, end users, and
+  Nxtlinq each need to do.
+- [ACP Host Integration Guide](docs/acp-host-integration.md) — production
+  wrapper contract for Buzz and other ACP Hosts, including configuration,
+  decision semantics, responsibility boundaries, and conformance criteria.
+- [Buzz Reference Demo Guide](examples/buzz/README.md) — deterministic,
+  demo-only setup used to exercise allow, deny, and receipt behavior.
+
+Start with the Role Guide to identify your responsibilities. Partners
+implementing a production ACP integration should then read the Host Integration
+Guide. The Buzz guide is a test harness, not a deployment contract.
+
+## Stable integration boundary
+
+All integrations target the versioned `nxtlinq.authorization/v1` contract,
+not Buzz or ACP internals:
+
+```json
+{
+  "version": "nxtlinq.authorization/v1",
+  "context": { "sessionId": "host-session-123" },
+  "action": {
+    "type": "filesystem:read",
+    "resource": "/absolute/project/README.md"
+  }
+}
+```
+
+The package exports the recommended `AuthorizationGateway` facade plus the
+lower-level `AuthorizationAdapter`, `AuthorizationBoundary`, and
+`createAuthorizationRequestV1`. A Host adapter translates its native request,
+while the boundary alone owns session freshness, the signed-policy decision,
+and the receipt. Putting the real handler inside
+`AuthorizationBoundary.authorizeAndExecute()` guarantees that a denied request
+does not invoke it.
+
+Existing ACP Agents can be wrapped without becoming Nxtlinq-specific:
+
+```bash
+nxtlinq-authorization-gateway \
+  --adapter acp \
+  --project /absolute/path/to/project \
+  --trust-store /operator/nxtlinq/trust.json \
+  --receipt-dir /operator/nxtlinq/receipts \
+  -- existing-acp-agent <args>
+```
+
+Hosts can use the exported facade for in-process integration, or wrap an ACP
+runtime with the CLI without importing the Node.js API.
 
 ## Implemented enforcement
 
@@ -71,14 +125,15 @@ Proxy canonicalizes these paths and rejects root escapes. See the
 ## Signed project policy
 
 The project manifest is created and signed by `@nxtlinq/attest`. It must include
-the Proxy audience and can include structured capabilities:
+the Gateway audience and can include structured capabilities:
 
 ```json
 {
   "name": "my-agent",
   "version": "1.0.0",
+  "signerKeyId": "project-owner-2026",
   "scope": ["tool:Search"],
-  "aud": ["nxtlinq-acp-proxy"],
+  "aud": ["nxtlinq-authorization-gateway"],
   "capabilities": [
     {
       "type": "filesystem:read",
@@ -135,17 +190,20 @@ group/world writable:
 ```
 
 Set `"revoked": true` to prevent new sessions from using that signer. The
-Proxy snapshots the expanded trust state and the protected attestation files;
+signed manifest's `signerKeyId` selects exactly one trust-store entry, and the
+Gateway verifies with that external public key. Project-local `public.key` is
+used only by standalone `nxtlinq-attest` workflows and is not a Gateway trust
+input. The Proxy snapshots the expanded trust state and the protected attestation files;
 changes during an active session cause subsequent sensitive requests to fail
 closed.
 
 ## Run
 
 ```bash
-nxtlinq-acp-proxy \
+nxtlinq-authorization-gateway \
   --project /absolute/path/to/project \
   --trust-store /secure/nxtlinq/trust.json \
-  --audience nxtlinq-acp-proxy \
+  --audience nxtlinq-authorization-gateway \
   --mode acp-enforce \
   --receipt-dir /secure/nxtlinq/receipts \
   -- downstream-acp-agent --agent-option value
@@ -170,13 +228,13 @@ yarn demo:web
 
 Then open [http://127.0.0.1:4173](http://127.0.0.1:4173). Press **Run verified
 demo** to launch the real child-process flow and visualize trust binding,
-Client-visible allows, Proxy-local denials, and redacted receipts. The server
+Client-visible allows, Gateway-local denials, and redacted receipts. The server
 binds only to loopback and uses no external frontend dependencies.
 
 The **Policy Playground** also accepts user-selected actions instead of a fixed
 script. Choose filesystem read, filesystem write, or terminal execution, enter
 a path or command, and evaluate it through a newly launched programmable ACP
-Agent and the real Proxy process. The demonstration policy allows:
+Agent and the real Gateway process. The demonstration policy allows:
 
 - Reads from `README.md` and `src/**`, excluding `src/secret/**`.
 - Writes under `sandbox/**`.
@@ -188,7 +246,7 @@ temporary project and executes only the known-safe Node version command. User
 input is never passed to a shell.
 
 The signed Demo policy uses the portable logical command `node --version`, not
-a user-specific absolute executable path. After the Proxy allows it, the
+a user-specific absolute executable path. After the Gateway allows it, the
 trusted Demo Client resolves `node` to its own running `process.execPath` and
 executes that pinned binary. Production Clients should likewise use an
 administrator-controlled command resolver or executable identity mapping;
@@ -197,7 +255,7 @@ weaken this guarantee.
 
 The Demo Client actually executes only the known-safe `node --version`. If a
 user edits and signs the Demo manifest to allow another terminal command such
-as `npm publish`, the request is allowed through the Proxy and reaches the
+as `npm publish`, the request is allowed through the Gateway and reaches the
 Client, but the Client returns an **allowed · simulated** result instead of
 executing it. This demonstrates policy changes without publishing packages or
 running arbitrary local commands.
@@ -211,10 +269,10 @@ and the public key are server-managed so the editor cannot forge them.
 
 For example, `read .env` is denied by default. Add `".env"` to the
 `filesystem:read.include` array, sign and apply the new revision, and the same
-action becomes allowed. Changing `aud` away from `nxtlinq-acp-proxy` causes
+action becomes allowed. Changing `aud` away from `nxtlinq-authorization-gateway` causes
 session creation to fail before the Agent action is evaluated. This ephemeral
 authority is for demonstration only; production policy keys remain external
-to the Proxy and user workspace.
+to the Gateway and user workspace.
 
 If port 4173 is already occupied, select another loopback port:
 
@@ -224,31 +282,31 @@ NXTLINQ_DEMO_PORT=4174 yarn demo:web
 
 ### Buzz Client demonstration
 
-Buzz can act as the real ACP Client in front of this Proxy. A bundled safe
+Buzz can act as the real ACP Client in front of this Gateway. A bundled safe
 launcher creates a temporary signed policy and starts a deterministic Reference
-Agent behind the real Proxy. Configure Buzz's Agent/runtime custom command as:
+Agent behind the real Gateway. Configure Buzz's Agent/runtime custom command as:
 
 ```text
-/absolute/path/to/nxtlinq-acp-proxy/bin/nxtlinq-buzz-demo-agent.mjs
+/absolute/path/to/authorization-gateway/bin/nxtlinq-buzz-demo-agent.mjs
 ```
 
 Keep Buzz's ACP harness command as `buzz-acp`. Then ask the Agent to read
 `.env`, read `README.md`, run `node --version`, or run `npm publish`. See the
-[Buzz integration guide](examples/buzz/README.md) for setup instructions,
+[Buzz Reference Demo Guide](examples/buzz/README.md) for setup instructions,
 expected results, the canonical permission contract, and production boundaries.
 README and Node version are actually executed by explicit safe handlers after
 allow; `.env` and `npm publish` demonstrate zero-execution denials.
 
 The Demo Client creates a temporary attested project and external trust store,
-starts the real Proxy CLI, and launches `examples/demo-agent.mjs` as the
+starts the real Gateway CLI, and launches `examples/demo-agent.mjs` as the
 downstream ACP Agent. The Agent requests four actions:
 
 | Action | Expected result |
 |---|---|
 | Read `src/main.ts` | Allowed and delivered to the Client |
-| Read `.env` | Blocked inside the Proxy |
+| Read `.env` | Blocked inside the Gateway |
 | Run `node --version` | Allowed and delivered to the Client |
-| Run `npm publish` | Blocked inside the Proxy |
+| Run `npm publish` | Blocked inside the Gateway |
 
 The output explicitly confirms that denied requests never reached the Client
 and prints the four redacted decision receipts. This proves the controlled ACP
@@ -274,7 +332,7 @@ be opted in individually with `--pass-env`; their values are not logged.
 
 ## Denial response
 
-A blocked Agent request is not sent to the ACP Client. The Proxy responds to
+A blocked Agent request is not sent to the ACP Client. The Gateway responds to
 the Agent directly:
 
 ```json
@@ -302,13 +360,13 @@ receipt directory must not be accessible by group or other users.
 Policy signing keys and receipt signing keys have different purposes:
 
 - The policy signer authorizes the maximum action scope.
-- The receipt signer proves what decision a particular Proxy instance made.
+- The receipt signer proves what decision a particular Gateway instance made.
 - A receipt signature can never add or modify project authority.
 
 Verify a signed receipt through the public API:
 
 ```ts
-import { verifyDecisionReceipt } from '@nxtlinq/acp-proxy';
+import { verifyDecisionReceipt } from '@nxtlinq/authorization-gateway';
 
 const valid = verifyDecisionReceipt(receipt, receiptSignerPublicKeyPem);
 ```
@@ -319,7 +377,7 @@ const valid = verifyDecisionReceipt(receipt, receiptSignerPublicKeyPem);
 connection. It is not an operating-system sandbox.
 
 - An Agent that directly accesses the filesystem, starts a process, opens a
-  network connection, or connects directly to MCP can bypass this Proxy.
+  network connection, or connects directly to MCP can bypass this Gateway.
 - Unknown ACP extension methods are transparently forwarded for compatibility;
   they are not treated as enforcement points.
 - `terminal/create` is checked before execution. Follow-up terminal output,
@@ -332,8 +390,8 @@ connection. It is not an operating-system sandbox.
   a separate Client process can still introduce a symlink TOCTOU race between
   policy evaluation and filesystem access. A controlled filesystem broker or
   OS sandbox is required to close that gap.
-- Active sessions detect changes to the manifest, signature, public key, and
-  trust state. They do not yet maintain a full digest of every Proxy-approved
+- Active sessions detect changes to the manifest, signature, and trust state.
+  They do not yet maintain a full digest of every Gateway-approved
   working-tree transition.
 - Remote ACP transports are not implemented; this package currently targets
   the standard subprocess stdio deployment.

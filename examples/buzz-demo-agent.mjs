@@ -4,6 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import {
+  parseBuzzPromptContext,
+  publishBuzzThreadReply,
+} from './buzz/adapter.mjs';
 
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const sessions = new Set();
@@ -12,16 +16,27 @@ let nextSession = 1;
 let nextAction = 1;
 let protectedHandlerCalls = 0;
 
-function send(message) {
-  process.stdout.write(`${JSON.stringify(message)}\n`);
+const REFERENCE_MODEL_ID = 'nxtlinq-reference';
+
+function modelConfigOptions() {
+  return [
+    {
+      configId: 'model',
+      category: 'model',
+      displayName: 'Model',
+      currentValue: REFERENCE_MODEL_ID,
+      options: [
+        {
+          value: REFERENCE_MODEL_ID,
+          displayName: 'Nxtlinq Reference Demo',
+        },
+      ],
+    },
+  ];
 }
 
-function promptText(params) {
-  const prompt = Array.isArray(params?.prompt) ? params.prompt : [];
-  return prompt
-    .filter((part) => part?.type === 'text' && typeof part.text === 'string')
-    .map((part) => part.text)
-    .join('\n');
+function send(message) {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
 function requestedAction(text) {
@@ -82,6 +97,10 @@ function update(sessionId, text) {
 
 function finishPrompt(pending, text) {
   update(pending.sessionId, text);
+  const publishError = publishBuzzThreadReply(pending.replyTarget, text);
+  if (publishError) {
+    process.stderr.write(`[nxtlinq-buzz-demo] thread reply failed: ${publishError}\n`);
+  }
   send({ jsonrpc: '2.0', id: pending.promptId, result: { stopReason: 'end_turn' } });
 }
 
@@ -95,7 +114,7 @@ for await (const line of lines) {
       result: {
         protocolVersion: message.params?.protocolVersion ?? 1,
         agentCapabilities: {},
-        agentInfo: { name: 'nxtlinq-reference-agent', version: '0.2.0' },
+        agentInfo: { name: 'nxtlinq-reference-agent', version: '0.2.2' },
       },
     });
     continue;
@@ -104,7 +123,43 @@ for await (const line of lines) {
   if (message.method === 'session/new') {
     const sessionId = `nxtlinq-reference-${nextSession++}`;
     sessions.add(sessionId);
-    send({ jsonrpc: '2.0', id: message.id, result: { sessionId } });
+    send({
+      jsonrpc: '2.0',
+      id: message.id,
+      result: {
+        sessionId,
+        configOptions: modelConfigOptions(),
+      },
+    });
+    continue;
+  }
+
+  if (message.method === 'session/set_config_option') {
+    const sessionId = message.params?.sessionId;
+    if (!sessions.has(sessionId)) {
+      send({
+        jsonrpc: '2.0',
+        id: message.id,
+        error: { code: -32602, message: 'Unknown demo session' },
+      });
+      continue;
+    }
+    if (
+      message.params?.configId !== 'model'
+      || message.params?.value !== REFERENCE_MODEL_ID
+    ) {
+      send({
+        jsonrpc: '2.0',
+        id: message.id,
+        error: { code: -32602, message: 'Unsupported demo configuration option' },
+      });
+      continue;
+    }
+    send({
+      jsonrpc: '2.0',
+      id: message.id,
+      result: { configOptions: modelConfigOptions() },
+    });
     continue;
   }
 
@@ -114,12 +169,13 @@ for await (const line of lines) {
       send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: 'Unknown demo session' } });
       continue;
     }
-    const requested = requestedAction(promptText(message.params));
+    const context = parseBuzzPromptContext(message.params);
+    const requested = requestedAction(context.instruction);
     if (!requested) {
       finishPrompt(
-        { sessionId, promptId: message.id },
-        'Buzz × Nxtlinq Demo：請輸入「讀取 .env」、「讀取 README.md」、'
-          + '「node --version」或「npm publish」。',
+        { sessionId, promptId: message.id, replyTarget: context.replyTarget },
+        'Buzz × Nxtlinq Demo: ask me to "read .env", "read README.md", '
+          + 'run "node --version", or run "npm publish".',
       );
       continue;
     }
@@ -133,6 +189,7 @@ for await (const line of lines) {
       execute: requested.execute,
       allowOptionId,
       rejectOptionId,
+      replyTarget: context.replyTarget,
     });
     send({
       jsonrpc: '2.0',
@@ -146,7 +203,12 @@ for await (const line of lines) {
           kind: 'other',
           status: 'pending',
           rawInput: { summary: requested.label },
-          _meta: { nxtlinq: { contractVersion: 1, action: requested.action } },
+          _meta: {
+            nxtlinq: {
+              contractVersion: 'nxtlinq.authorization/v1',
+              action: requested.action,
+            },
+          },
         },
         options: [
           { optionId: allowOptionId, name: 'Allow once', kind: 'allow_once' },
@@ -172,20 +234,21 @@ for await (const line of lines) {
         const result = pending.execute();
         finishPrompt(
           pending,
-          `Policy 允許「${pending.label}」，受保護 handler 已執行。結果：${result}；`
-            + `handler 總執行次數：${protectedHandlerCalls}；receipt：${evidence.receiptId ?? 'unavailable'}。`,
+          `Policy allowed "${pending.label}". The protected handler ran successfully. `
+            + `Result: ${result}; total protected handler executions: ${protectedHandlerCalls}; `
+            + `receipt: ${evidence.receiptId ?? 'unavailable'}.`,
         );
       } catch (error) {
-        finishPrompt(pending, `Policy 允許但安全 handler 失敗：${error.message}。`);
+        finishPrompt(pending, `Policy allowed the action, but the safe handler failed: ${error.message}.`);
       }
     } else {
       const deniedByClient = evidence?.decision === 'allow';
       finishPrompt(
         pending,
-        `${deniedByClient ? 'Client／使用者已拒絕' : 'Nxtlinq Proxy 已拒絕'}「${pending.label}」。`
-          + `原因：${deniedByClient ? 'client rejected' : (evidence?.reason ?? 'policy denied')}；`
-          + `本次 handler 執行次數：0；handler 總執行次數：${protectedHandlerCalls}；`
-          + `receipt：${evidence?.receiptId ?? message.error?.data?.receiptId ?? 'unavailable'}。`,
+        `${deniedByClient ? 'The client or user rejected' : 'Nxtlinq Gateway denied'} "${pending.label}". `
+          + `Reason: ${deniedByClient ? 'client rejected' : (evidence?.reason ?? 'policy denied')}; `
+          + `handler executions for this request: 0; total protected handler executions: ${protectedHandlerCalls}; `
+          + `receipt: ${evidence?.receiptId ?? message.error?.data?.receiptId ?? 'unavailable'}.`,
       );
     }
   }

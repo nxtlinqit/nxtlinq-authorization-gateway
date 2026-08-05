@@ -227,7 +227,7 @@ server.on('error', (error) => {
 server.listen(configuredPort, host, () => {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : configuredPort;
-  process.stdout.write(`Nxtlinq ACP Proxy Web Demo: http://${host}:${port}\n`);
+  process.stdout.write(`Nxtlinq Authorization Gateway Web Demo: http://${host}:${port}\n`);
 });
 
 function shutdown() {
