@@ -44,8 +44,8 @@ Gateway.
 - [ACP Host Integration Guide](docs/acp-host-integration.md) — production
   wrapper contract for Buzz and other ACP Hosts, including configuration,
   decision semantics, responsibility boundaries, and conformance criteria.
-- [Buzz Reference Demo Guide](examples/buzz/README.md) — deterministic,
-  demo-only setup used to exercise allow, deny, and receipt behavior.
+- [Buzz Integration Examples](examples/buzz/README.md) — deterministic
+  protocol fixture plus a clean `attest init` to integrated-Buzz walkthrough.
 
 Start with the Role Guide to identify your responsibilities. Partners
 implementing a production ACP integration should then read the Host Integration
@@ -132,7 +132,7 @@ the Gateway audience and can include structured capabilities:
   "name": "my-agent",
   "version": "1.0.0",
   "signerKeyId": "project-owner-2026",
-  "scope": ["tool:Search"],
+  "scope": ["demo:structured-capabilities"],
   "aud": ["nxtlinq-authorization-gateway"],
   "capabilities": [
     {
@@ -157,6 +157,11 @@ the Gateway audience and can include structured capabilities:
   ]
 }
 ```
+
+Attest 3.x still requires a non-empty legacy `scope`. The example marker above
+is not exercised by the Gateway; its authorization decisions come from the
+structured `capabilities`. Do not mistake a legacy scope entry for a complete
+tool policy.
 
 Paths are relative to the verified project root even though ACP sends absolute
 paths on the wire. `approvalRequired: true` fails closed until an owner
@@ -198,6 +203,20 @@ changes during an active session cause subsequent sensitive requests to fail
 closed.
 
 ## Run
+
+Validate the project, external trust store, signature, and receipt location
+without starting the downstream Agent:
+
+```bash
+nxtlinq-authorization-gateway --check \
+  --project /absolute/path/to/project \
+  --trust-store /secure/nxtlinq/trust.json \
+  --receipt-dir /secure/nxtlinq/receipts
+```
+
+The command prints a JSON verification report and does not create the receipt
+directory. It exits non-zero when the attestation or operator-owned trust
+binding is invalid.
 
 ```bash
 nxtlinq-authorization-gateway \
@@ -296,6 +315,11 @@ Keep Buzz's ACP harness command as `buzz-acp`. Then ask the Agent to read
 expected results, the canonical permission contract, and production boundaries.
 README and Node version are actually executed by explicit safe handlers after
 allow; `.env` and `npm publish` demonstrate zero-execution denials.
+
+For the real integrated Buzz Agent flow, including signer creation with
+`nxtlinq-attest init`, external trust enrollment, Settings configuration,
+Recheck/Enable, and receipt verification, follow the
+[user-project walkthrough](examples/buzz/README.md#real-user-project-walkthrough).
 
 The Demo Client creates a temporary attested project and external trust store,
 starts the real Gateway CLI, and launches `examples/demo-agent.mjs` as the

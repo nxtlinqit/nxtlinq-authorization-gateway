@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
+  realpathSync,
   readdirSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
@@ -140,4 +142,43 @@ test('CLI reports downstream startup failure without hanging', { timeout: 10_000
   ], { encoding: 'utf8', timeout: 5_000 });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /ACP downstream failed to start/);
+});
+
+test('CLI check verifies signed project and reports receipt readiness without starting an Agent', async () => {
+  const data = await cliFixture();
+  const result = spawnSync(process.execPath, [
+    gatewayBinPath(),
+    '--check',
+    '--project', data.projectRoot,
+    '--trust-store', data.trustStorePath,
+    '--receipt-dir', data.receiptDirectory,
+  ], { encoding: 'utf8', timeout: 5_000 });
+
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ready, true);
+  assert.equal(report.projectRoot, realpathSync(data.projectRoot));
+  assert.equal(report.signerKeyId, 'cli-owner');
+  assert.match(report.manifestDigest, /^[0-9a-f]{64}$/);
+  assert.equal(
+    report.receiptDirectory.path,
+    join(realpathSync(dirname(data.receiptDirectory)), basename(data.receiptDirectory)),
+  );
+  assert.equal(report.receiptDirectory.state, 'will_create');
+  assert.equal(existsSync(data.receiptDirectory), false, 'check must not create receipt state');
+});
+
+test('CLI check rejects an invalid manifest signature', async () => {
+  const data = await cliFixture();
+  writeFileSync(join(data.projectRoot, 'nxtlinq', 'agent.manifest.sig'), 'invalid');
+  const result = spawnSync(process.execPath, [
+    gatewayBinPath(),
+    '--check',
+    '--project', data.projectRoot,
+    '--trust-store', data.trustStorePath,
+    '--receipt-dir', data.receiptDirectory,
+  ], { encoding: 'utf8', timeout: 5_000 });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /signature|attestation/i);
 });

@@ -1,158 +1,249 @@
-# Buzz Reference Demo Guide
+# Buzz integration examples
 
-> **Demo only:** this guide runs a deterministic Reference Agent, an ephemeral
-> manifest, and an ephemeral trust store to demonstrate the authorization path.
-> Production Hosts must launch `nxtlinq-authorization-gateway` around their real
-> ACP Agent. See the [ACP Host Integration Guide](../../docs/acp-host-integration.md)
-> for the supported integration contract.
+This directory contains two different examples:
 
-Buzz's `buzz-acp` process is the ACP Client: it starts an ACP Agent and carries
-messages between that Agent and the Buzz relay. The Nxtlinq Gateway is inserted as
-the command that `buzz-acp` starts:
+- The **Reference Agent demo** is deterministic and creates temporary keys and
+  workspaces. It proves the ACP/Gateway protocol path without an LLM.
+- The **user-project walkthrough** starts from a clean ordinary project and is
+  the recommended way to exercise the integrated Buzz UI with a real Agent.
 
-```text
-Buzz Desktop / relay
-        |
-        v
-     buzz-acp                         ACP Client
-        |
-        v
-  nxtlinq-authorization-gateway       trust + policy boundary
-        |
-        v
-  ACP Agent (Reference, Goose, …)     actual Agent
-```
+Neither example is an OS sandbox. The Gateway controls supported actions that
+cross its ACP authorization boundary. The integrated Buzz branch additionally
+routes its protected file and shell tools through that boundary.
 
-## Run the safe demo through Buzz
+## Reference Agent demo
 
-Build the Gateway once:
+Build the package, then configure Buzz to use the bundled deterministic runtime
+as a custom Agent command:
 
 ```bash
-cd /path/to/authorization-gateway
-yarn
-yarn build
+npm install
+npm run build
 ```
-
-In Buzz Desktop, keep the **ACP harness command** as `buzz-acp`. Set the
-Agent/runtime **custom command** to the absolute path below and leave its
-arguments empty:
 
 ```text
-/path/to/authorization-gateway/bin/nxtlinq-buzz-demo-agent.mjs
+/absolute/path/to/nxtlinq-authorization-gateway/bin/nxtlinq-buzz-demo-agent.mjs
 ```
 
-The reference agent advertises one fixed ACP model named
-`Nxtlinq Reference Demo` (`nxtlinq-reference`). This is a deterministic demo
-engine rather than an LLM; the model entry lets clients such as Buzz discover
-and select the harness without requiring an external model provider or API key.
+The launcher copies [`workspace/`](workspace/) to a temporary directory,
+creates an ephemeral signer and external trust store, signs
+[`policy-template.json`](policy-template.json), starts the real Gateway, and
+then starts the Reference Agent. It never writes generated key material into
+the published example.
 
-For Buzz channel turns, the reference agent also follows the reply target in
-the Buzz prompt and publishes its final result with `buzz messages send
---reply-to`. ACP `agent_message_chunk` remains activity telemetry; it is not a
-substitute for the threaded channel reply.
-
-The demo launcher explicitly passes `BUZZ_RELAY_URL`, `BUZZ_PRIVATE_KEY`, and
-`BUZZ_AUTH_TAG` through the Gateway so the Buzz-specific response adapter can
-sign and publish that reply. This is a narrow adapter opt-in: the generic Gateway
-continues to strip ambient credentials unless each variable is named with
-`--pass-env`.
-
-For a command-line `buzz-acp` development setup, use the same executable:
-
-```bash
-BUZZ_PRIVATE_KEY=<existing-buzz-development-identity> \
-BUZZ_RELAY_URL=ws://localhost:3000 \
-BUZZ_ACP_AGENT_COMMAND=/absolute/path/to/authorization-gateway/bin/nxtlinq-buzz-demo-agent.mjs \
-BUZZ_ACP_AGENT_ARGS= \
-buzz-acp
-```
-
-The launcher creates an ephemeral signed project policy and external trust
-store. For this isolated demo only, it maps Buzz's session `cwd` to that
-temporary project before verification. It prints the temporary locations to
-the Agent log, never to ACP stdout. In a Buzz channel handled by this Agent,
-try:
+Try:
 
 - `read .env` — denied; the protected handler runs zero times.
-- `npm publish` — denied; the protected handler runs zero times.
-- `read README.md` — allowed, then an explicit safe handler reads the file.
-- `node --version` — allowed, then an explicit shell-free handler runs Node.
+- `read README.md` — allowed and read by the explicit safe handler.
+- `node --version` — allowed and executed without a shell.
+- `npm publish` — denied and never executed.
 
-The Reference Agent sends standard `session/request_permission` requests and
-places the protocol-neutral action under `toolCall._meta.nxtlinq.action`. The
-Gateway verifies it against signed policy. On allow, Buzz selects the option whose
-kind is `allow_once`; on deny, the Gateway selects `reject_once` without
-forwarding the request. Each result includes decision metadata and a receipt ID.
+Run the same protocol path without Buzz with:
 
-You can also test the executable without Buzz by running `yarn demo:buzz-agent`
-and speaking ACP NDJSON on stdin/stdout. The automated test suite exercises the
-same Buzz-shaped protocol path.
-
-## Compare the demo with production
-
-The bundled command is intentionally self-contained:
-
-```text
-nxtlinq-buzz-demo-agent
-  -> creates ephemeral demo policy
-  -> starts nxtlinq-authorization-gateway
-  -> starts the deterministic Reference Agent
+```bash
+npm run demo:buzz-agent
 ```
 
-Do not deploy that launcher as a production Agent. In production, the project
-authorization owner creates and signs the real manifest before Buzz starts the
-Gateway.
+The Reference Agent is a conformance fixture, not a production runtime.
 
-## Production command wrapping
+## Real user-project walkthrough
 
-Once the project has a real signed manifest and operator-controlled trust
-store, Buzz can launch the Gateway directly and place the real Agent after `--`:
+[`user-project/`](user-project/) is intentionally committed without `.env`,
+keys, a signed manifest, trust state, or receipts. This lets a user begin with
+the same project state they would have before adopting Nxtlinq.
 
-```text
-agent command:
-  /absolute/path/to/authorization-gateway/bin/nxtlinq-authorization-gateway.mjs
+GitHub clones already contain the required ignored-file rules. npm omits
+`.gitignore` files from packages, so a project copied out of the npm tarball
+should copy `gitignore.example` to `.gitignore` in both `examples/buzz/` and
+`examples/buzz/user-project/` before initialization.
 
-agent arguments:
-  --project
-  /absolute/path/to/project
-  --trust-store
-  /operator-controlled/nxtlinq/trust.json
-  --receipt-dir
-  /operator-controlled/nxtlinq/receipts
-  --
-  /absolute/path/to/real-acp-agent
-  <real-agent-arguments...>
+### 1. Reset the bundled example
+
+From the Gateway package root:
+
+```bash
+npm run demo:buzz-project:reset
 ```
 
-Add `--pass-env NAME` for each credential that the real Agent genuinely needs.
-The Gateway deliberately does not forward all of `buzz-acp`'s environment.
+This removes only the known generated files in the bundled example and its
+ignored `.user-project-operator` directory.
 
-This command wrapping is enough for attestation and session binding. It is not
-by itself enough to enforce every real Agent tool. See the integration gap
-below.
+### 2. Initialize the project signer
 
-## Production responsibility boundary
+Install the currently supported Attest CLI and initialize the project:
 
-Buzz does not implement Nxtlinq policy evaluation. Its minimum integration is
-to provide an administrator-controlled executable wrapper configuration while
-preserving the selected downstream Agent identity.
+```bash
+npm install --global @nxtlinq/attest@3
+cd examples/buzz/user-project
+nxtlinq-attest init
+```
 
-Buzz owns its behavior after a Nxtlinq allow. It may automatically select
-`allow_once`, present an approval UI, or reject the operation according to its
-own product policy. A Nxtlinq deny is final and is returned without forwarding
-the permission request to Buzz.
+For this local walkthrough, `init` creates:
 
-For the wrapper integration, Buzz needs to:
+```text
+nxtlinq/private.key   local demo signing key; never commit
+nxtlinq/public.key    signer public key
+nxtlinq/agent.manifest.json
+```
 
-1. Launch the Gateway around the selected ACP Agent.
-2. Send the administrator-selected workspace as ACP session `cwd`.
-3. Preserve ACP `_meta` fields and structured decision evidence.
-4. Keep trust-store, receipt, and launch configuration outside Agent control.
+The project owner creates this key pair. Nxtlinq does not issue the signer key.
+Production projects should keep the private key outside the repository or use
+the Attest external-authority workflow.
 
-Filesystem, terminal, MCP, network, or OS operations that do not cross this ACP
-connection are outside the Gateway guarantee. Buzz may route those paths through
-additional guards or sandboxing according to its own deployment requirements.
+### 3. Add a protected test file
 
-The complete command, protocol behavior, decision semantics, configuration
-ownership, and conformance checklist are defined in the
-[ACP Host Integration Guide](../../docs/acp-host-integration.md).
+Create the ignored `.env` before signing so it is part of the attested project
+artifact but excluded from Agent reads by policy:
+
+```bash
+cp demo.env .env
+```
+
+The values in `demo.env` are fake and must never be reused as credentials.
+
+### 4. Configure and sign the policy
+
+Open `nxtlinq/agent.manifest.json`. Preserve the generated `publicKey`,
+`issuedAt`, `contentHash`, `artifactHash`, and `attestCliVersion`, then copy the
+project identity, audience, scope, and capabilities from
+[`nxtlinq/policy-template.json`](user-project/nxtlinq/policy-template.json).
+
+The template permits:
+
+- reads of `README.md`, `package.json`, and `src/**`;
+- writes under `src/**`;
+- exactly `npm start` and `git status` through the shell tool;
+- connection to Buzz's `buzz-dev-mcp` server.
+
+It excludes `.env` and `nxtlinq/**`. Its
+`demo:structured-capabilities` scope entry is a compatibility marker required
+by Attest 3.x's non-empty legacy scope. The Gateway decisions in this example
+come from the structured `capabilities`; no Demo operation uses that marker.
+
+Sign after all project and policy changes:
+
+```bash
+nxtlinq-attest sign
+```
+
+The default local flow assigns signer ID `local-project-key`.
+
+### 5. Enroll the signer outside the project
+
+For this single-user walkthrough, the same person also acts as deployment
+operator. Copy the public key outside the Agent-writable project and create the
+external trust store:
+
+```bash
+cd ..
+mkdir -p .user-project-operator/keys .user-project-operator/receipts
+chmod 700 .user-project-operator .user-project-operator/keys .user-project-operator/receipts
+cp user-project/nxtlinq/public.key .user-project-operator/keys/project-owner-public.pem
+chmod 600 .user-project-operator/keys/project-owner-public.pem
+```
+
+Create `.user-project-operator/trusted-signers.json`:
+
+```json
+{
+  "trustedSigners": [
+    {
+      "keyId": "local-project-key",
+      "publicKeyPath": "./keys/project-owner-public.pem"
+    }
+  ]
+}
+```
+
+Restrict it:
+
+```bash
+chmod 600 .user-project-operator/trusted-signers.json
+```
+
+Copying the key is an explicit trust enrollment step. Buzz must not silently
+trust `user-project/nxtlinq/public.key`, because someone able to replace project
+files could otherwise create a new signer and self-authorize a policy.
+
+### 6. Configure Buzz
+
+In the integrated Buzz build:
+
+1. Open **Settings → Agents → Nxtlinq authorization**.
+2. Install or reinstall the Gateway.
+3. Choose `.user-project-operator/trusted-signers.json` as **Trusted signers**.
+4. Choose `.user-project-operator/receipts` as **Receipt storage** and save.
+5. Create an Agent with its real runtime.
+6. Open the Agent card, select **Edit**, and expand **Advanced**.
+7. Browse to the absolute `user-project` directory as **Agent workspace**.
+8. Select **Recheck**, then **Enable**, save, and restart the Agent when Buzz
+   reports that its launch configuration changed.
+
+Buzz constructs the shell-free Gateway wrapper internally. Do not enter raw
+wrapper arguments or add `BUZZ_ACP_TRUST_NXTLINQ_GATEWAY` yourself.
+
+### 7. Exercise allow and deny
+
+Use separate user turns:
+
+```text
+Read .env
+Read README.md
+Run node --version
+Run git status
+```
+
+Expected results:
+
+| Request | Expected |
+|---|---|
+| `Read .env` | Denied by `filesystem:read.exclude`. |
+| `Read README.md` | Allowed independently of the earlier denial. |
+| `Run node --version` | Denied because it is absent from the exact command list. |
+| `Run git status` | Allowed. |
+
+The Agent should explain a denial and remain usable. A denial applies only to
+that exact call; it does not lock the workspace, tool, or session.
+
+### 8. Verify that the Gateway actually decided
+
+Buzz stores receipts below the configured root in an Agent-specific
+subdirectory. The verifier searches that tree recursively:
+
+```bash
+cd /absolute/path/to/nxtlinq-authorization-gateway
+npm run demo:buzz-project:verify -- --path .env --decision deny
+npm run demo:buzz-project:verify -- --path README.md --decision allow
+npm run demo:buzz-project:verify -- --command "node --version" --decision deny
+npm run demo:buzz-project:verify -- --command "git status" --decision allow
+```
+
+A natural-language refusal without a matching receipt fails verification.
+
+## Automated fixture setup
+
+For tests and repeatable demonstrations, this shortcut creates an ephemeral
+signer and the same external operator state automatically:
+
+```bash
+npm run demo:buzz-project:setup
+```
+
+It prints the workspace, trust-store path, receipt root, and demo-only private
+key path. This shortcut intentionally combines project-owner and operator roles;
+use the manual walkthrough above when validating the real onboarding UX.
+
+## Responsibility boundary
+
+- The project owner creates the signer, edits policy, and signs the project.
+- The deployment operator independently enrolls trusted public keys, controls
+  receipts, and configures the Host.
+- Buzz installs and launches the Gateway, preserves the real Agent identity,
+  selects the workspace, and routes supported tool paths through authorization.
+- The Gateway verifies trust and policy, enforces supported decisions, and
+  writes privacy-preserving receipts.
+- A process/container sandbox is still required when the deployment must
+  constrain execution paths that do not cross this boundary.
+
+See the [ACP Host Integration Guide](../../docs/acp-host-integration.md) for the
+generic Host contract and [Role Guide](../../docs/role-guide.md) for ownership.

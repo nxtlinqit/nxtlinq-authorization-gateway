@@ -1,0 +1,5 @@
+.env
+nxtlinq/agent.manifest.json
+nxtlinq/agent.manifest.sig
+nxtlinq/private.key
+nxtlinq/public.key

@@ -31,7 +31,7 @@ const interactiveAgent = join(examplesDirectory, 'interactive-agent.mjs');
 export const DEFAULT_PLAYGROUND_MANIFEST = Object.freeze({
   name: 'nxtlinq-interactive-demo-agent',
   version: '1.0.0',
-  scope: ['tool:Search'],
+  scope: ['demo:structured-capabilities'],
   aud: ['nxtlinq-authorization-gateway'],
   capabilities: [
     {

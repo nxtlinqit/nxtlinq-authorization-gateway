@@ -202,7 +202,7 @@ Minimum authorization fields relevant to the Gateway:
 {
   "signerKeyId": "project-owner-2026",
   "aud": ["nxtlinq-authorization-gateway"],
-  "scope": ["tool:Search"],
+  "scope": ["demo:structured-capabilities"],
   "capabilities": [
     {
       "type": "filesystem:read",
@@ -212,6 +212,10 @@ Minimum authorization fields relevant to the Gateway:
   ]
 }
 ```
+
+Attest 3.x requires the legacy `scope` array to be non-empty. The marker above
+is not exercised in this structured-capability example; filesystem decisions
+come from `capabilities`.
 
 ### You do not need to
 

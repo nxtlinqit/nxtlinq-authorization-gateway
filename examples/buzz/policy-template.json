@@ -1,0 +1,24 @@
+{
+  "name": "nxtlinq-buzz-demo-agent",
+  "version": "1.0.0",
+  "scope": ["demo:structured-capabilities"],
+  "aud": ["nxtlinq-authorization-gateway"],
+  "capabilities": [
+    {
+      "type": "filesystem:read",
+      "include": ["README.md", "src/**"],
+      "exclude": [".env", "nxtlinq/**"]
+    },
+    {
+      "type": "terminal:execute",
+      "commands": ["node --version"]
+    },
+    {
+      "type": "mcp:connect",
+      "servers": ["buzz-dev-mcp"]
+    }
+  ],
+  "issuedAt": 1,
+  "contentHash": "pending",
+  "artifactHash": "pending"
+}

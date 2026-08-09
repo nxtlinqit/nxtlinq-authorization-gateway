@@ -51,7 +51,7 @@ async function createDemoFixture() {
     JSON.stringify({
       name: 'nxtlinq-acp-demo-agent',
       version: '1.0.0',
-      scope: ['tool:Search'],
+      scope: ['demo:structured-capabilities'],
       aud: ['nxtlinq-authorization-gateway'],
       signerKeyId: 'demo-policy-signer',
       capabilities: [

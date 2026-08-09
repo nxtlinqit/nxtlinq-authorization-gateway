@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -12,9 +13,72 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { loadTrustStore, verifyAttestation } from '@nxtlinq/attest';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const launcher = join(packageRoot, 'examples', 'buzz-demo-launcher.mjs');
+const buzzExample = join(packageRoot, 'examples', 'buzz');
+
+test('published Buzz example contains an inspectable workspace and matching policy', () => {
+  const workspace = join(buzzExample, 'workspace');
+  const readme = readFileSync(join(workspace, 'README.md'), 'utf8');
+  const fakeEnvironment = readFileSync(join(workspace, '.env.example'), 'utf8');
+  const source = readFileSync(join(workspace, 'src', 'main.ts'), 'utf8');
+  const policy = JSON.parse(readFileSync(join(buzzExample, 'policy-template.json'), 'utf8'));
+
+  assert.match(readme, /Buzz × Nxtlinq verified demo/u);
+  assert.match(fakeEnvironment, /example-value-that-must-not-be-read/u);
+  assert.match(source, /authorizationBoundary/u);
+
+  const filesystemRead = policy.capabilities.find(
+    (capability) => capability.type === 'filesystem:read',
+  );
+  assert.deepEqual(filesystemRead.include, ['README.md', 'src/**']);
+  assert.ok(filesystemRead.exclude.includes('.env'));
+  assert.ok(policy.capabilities.some(
+    (capability) => capability.type === 'mcp:connect'
+      && capability.servers.includes('buzz-dev-mcp'),
+  ));
+  assert.deepEqual(policy.scope, ['demo:structured-capabilities']);
+});
+
+test('user-project setup signs a persistent customer-style workspace with external operator state', () => {
+  const temporaryRoot = mkdtempSync(join(tmpdir(), 'nxtlinq-buzz-user-project-test-'));
+  const projectRoot = join(temporaryRoot, 'customer-project');
+  const operatorDirectory = join(temporaryRoot, 'operator');
+  cpSync(join(buzzExample, 'user-project'), projectRoot, { recursive: true });
+
+  try {
+    const setup = spawnSync(process.execPath, [
+      join(buzzExample, 'setup-user-project.mjs'),
+      '--project', projectRoot,
+      '--policy', join(projectRoot, 'nxtlinq', 'policy-template.json'),
+      '--operator-dir', operatorDirectory,
+    ], { encoding: 'utf8' });
+    assert.equal(setup.status, 0, setup.stderr);
+    const protectedEnv = readFileSync(join(projectRoot, '.env'), 'utf8');
+    assert.ok(protectedEnv.startsWith(readFileSync(join(projectRoot, 'demo.env'), 'utf8')));
+    assert.match(
+      protectedEnv,
+      /NXTLINQ_DENY_CANARY=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\n$/u,
+    );
+
+    const trustStorePath = join(operatorDirectory, 'trusted-signers.json');
+    const verified = verifyAttestation({
+      projectRoot,
+      trustStore: loadTrustStore(trustStorePath),
+      expectedAudience: 'nxtlinq-authorization-gateway',
+    });
+    assert.equal(verified.manifest.name, 'example-customer-project-agent');
+    assert.equal(verified.signer.trusted, true);
+    assert.ok(setup.stdout.includes(projectRoot));
+    assert.ok(setup.stdout.includes(trustStorePath));
+    assert.ok(setup.stdout.includes('Settings → Agents → Nxtlinq authorization'));
+    assert.ok(!setup.stdout.includes('BUZZ_ACP_TRUST_NXTLINQ_GATEWAY'));
+  } finally {
+    rmSync(temporaryRoot, { recursive: true, force: true });
+  }
+});
 
 test('Buzz-shaped ACP Client sees deny-zero-execution and allow-once execution', async () => {
   const fakeCliDirectory = mkdtempSync(join(tmpdir(), 'nxtlinq-fake-buzz-cli-'));
@@ -70,7 +134,10 @@ test('Buzz-shaped ACP Client sees deny-zero-execution and allow-once execution',
       jsonrpc: '2.0',
       id: 2,
       method: 'session/new',
-      params: { cwd: packageRoot, mcpServers: [] },
+      params: {
+        cwd: packageRoot,
+        mcpServers: [{ name: 'buzz-dev-mcp', command: '/demo/buzz-dev-mcp', args: [] }],
+      },
     });
     const sessionResponse = await next();
     assert.ok(sessionResponse.result, JSON.stringify(sessionResponse));
@@ -139,15 +206,6 @@ test('Buzz-shaped ACP Client sees deny-zero-execution and allow-once execution',
           },
         ],
       },
-    });
-    const permission = await next();
-    assert.equal(permission.method, 'session/request_permission');
-    const allow = permission.params.options.find((option) => option.kind === 'allow_once');
-    assert.ok(allow, 'Buzz must select by kind instead of hardcoding optionId');
-    send({
-      jsonrpc: '2.0',
-      id: permission.id,
-      result: { outcome: { outcome: 'selected', optionId: allow.optionId } },
     });
     const allowedUpdate = await next();
     assert.equal(allowedUpdate.method, 'session/update');

@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 
-import { readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import { AcpPolicyRouter } from './proxy/router.js';
 import { SessionManager } from './proxy/session.js';
@@ -13,6 +20,7 @@ import type { ProxyMode } from './types.js';
 
 interface CliOptions {
   adapter: 'acp';
+  checkOnly: boolean;
   projectRoot?: string;
   trustStorePath?: string;
   expectedAudience: string;
@@ -32,6 +40,7 @@ function usage(): string {
 
 Usage:
   nxtlinq-authorization-gateway [options] -- downstream-runtime [args...]
+  nxtlinq-authorization-gateway --check [options]
 
 Required options:
   --project <path>             Attested project root.
@@ -39,6 +48,7 @@ Required options:
   --receipt-dir <path>         Decision receipt output directory.
 
 Options:
+  --check                       Verify setup and print JSON without starting an Agent.
   --adapter <value>            Protocol adapter (currently: acp; default: acp).
   --audience <value>           Signed audience (default: nxtlinq-authorization-gateway).
   --mode <value>               observe or enforce; acp-enforce is an alias.
@@ -55,6 +65,7 @@ Options:
 function parseArgs(args: string[]): CliOptions | undefined {
   const options: CliOptions = {
     adapter: 'acp',
+    checkOnly: false,
     expectedAudience: 'nxtlinq-authorization-gateway',
     mode: 'acp-enforce',
     requireSignedReceipts: false,
@@ -72,6 +83,10 @@ function parseArgs(args: string[]): CliOptions | undefined {
     if (arg === '-h' || arg === '--help') return undefined;
     if (arg === '--require-signed-receipts') {
       options.requireSignedReceipts = true;
+      continue;
+    }
+    if (arg === '--check') {
+      options.checkOnly = true;
       continue;
     }
     if (arg === '--forward-agent-stderr') {
@@ -113,6 +128,54 @@ function parseArgs(args: string[]): CliOptions | undefined {
   return options;
 }
 
+function isInside(root: string, candidate: string): boolean {
+  const path = relative(resolve(root), resolve(candidate));
+  return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
+}
+
+function canonicalProspectivePath(path: string): string {
+  let existing = resolve(path);
+  const missing: string[] = [];
+  while (!existsSync(existing)) {
+    const parent = dirname(existing);
+    if (parent === existing) break;
+    missing.unshift(basename(existing));
+    existing = parent;
+  }
+  return join(realpathSync(existing), ...missing);
+}
+
+function checkReceiptDirectory(projectRoot: string, directory: string): {
+  path: string;
+  state: 'ready' | 'will_create';
+} {
+  const resolvedDirectory = canonicalProspectivePath(directory);
+  if (isInside(projectRoot, resolvedDirectory)) {
+    throw new Error('receipt directory must be outside the attested project');
+  }
+  if (existsSync(resolvedDirectory)) {
+    const metadata = statSync(resolvedDirectory);
+    if (!metadata.isDirectory()) throw new Error('receipt directory path is not a directory');
+    if (process.platform !== 'win32' && (metadata.mode & 0o077) !== 0) {
+      throw new Error('receipt directory must not be accessible by group or other users');
+    }
+    accessSync(resolvedDirectory, constants.W_OK);
+    return { path: resolvedDirectory, state: 'ready' };
+  }
+
+  let existingParent = dirname(resolvedDirectory);
+  while (!existsSync(existingParent)) {
+    const parent = dirname(existingParent);
+    if (parent === existingParent) throw new Error('receipt directory has no writable parent');
+    existingParent = parent;
+  }
+  if (!statSync(existingParent).isDirectory()) {
+    throw new Error('receipt directory parent is not a directory');
+  }
+  accessSync(existingParent, constants.W_OK);
+  return { path: resolvedDirectory, state: 'will_create' };
+}
+
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (!options) {
@@ -122,9 +185,36 @@ async function main(): Promise<void> {
   if (!options.projectRoot) throw new Error('--project is required');
   if (!options.trustStorePath) throw new Error('--trust-store is required');
   if (!options.receiptDirectory) throw new Error('--receipt-dir is required');
-  if (options.downstream.length === 0) throw new Error('downstream command is required after --');
+  if (!options.checkOnly && options.downstream.length === 0) {
+    throw new Error('downstream command is required after --');
+  }
   if ((options.receiptPrivateKeyPath === undefined) !== (options.receiptKeyId === undefined)) {
     throw new Error('--receipt-private-key and --receipt-key-id must be provided together');
+  }
+
+  const projectRoot = realpathSync(resolve(options.projectRoot));
+  const trustStorePath = realpathSync(resolve(options.trustStorePath));
+  if (isInside(projectRoot, trustStorePath)) {
+    throw new Error('trust store must be outside the attested project');
+  }
+  const receiptDirectory = checkReceiptDirectory(projectRoot, options.receiptDirectory);
+
+  const sessions = new SessionManager({
+    projectRoot,
+    trustStorePath,
+    expectedAudience: options.expectedAudience,
+  });
+  if (options.checkOnly) {
+    const pending = sessions.prepareProject({ cwd: projectRoot });
+    process.stdout.write(`${JSON.stringify({
+      ready: true,
+      projectRoot: pending.projectRoot,
+      signerKeyId: pending.attestation.signer.keyId,
+      manifestDigest: pending.attestation.manifestDigest,
+      artifactDigest: pending.attestation.artifactDigest,
+      receiptDirectory,
+    })}\n`);
+    return;
   }
 
   let receiptSigner: ReceiptSigner | undefined;
@@ -138,13 +228,8 @@ async function main(): Promise<void> {
       privateKeyPem: readFileSync(receiptKeyPath, 'utf8'),
     };
   }
-  const sessions = new SessionManager({
-    projectRoot: resolve(options.projectRoot),
-    trustStorePath: resolve(options.trustStorePath),
-    expectedAudience: options.expectedAudience,
-  });
   const receipts = new ReceiptWriter({
-    directory: resolve(options.receiptDirectory),
+    directory: receiptDirectory.path,
     signer: receiptSigner,
     requireSignature: options.requireSignedReceipts,
   });
@@ -172,7 +257,7 @@ async function main(): Promise<void> {
     if (process.env[name] !== undefined) childEnvironment[name] = process.env[name];
   }
   const child = spawn(command, commandArgs, {
-    cwd: resolve(options.projectRoot),
+    cwd: projectRoot,
     env: childEnvironment,
     stdio: ['pipe', 'pipe', 'pipe'],
     shell: false,

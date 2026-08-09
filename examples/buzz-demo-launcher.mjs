@@ -2,7 +2,14 @@
 
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -16,44 +23,32 @@ const examplesDirectory = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(examplesDirectory, '..');
 const gatewayBin = join(packageRoot, 'bin', 'nxtlinq-authorization-gateway.mjs');
 const demoAgent = join(examplesDirectory, 'buzz-demo-agent.mjs');
+const buzzExampleDirectory = join(examplesDirectory, 'buzz');
+const workspaceTemplate = join(buzzExampleDirectory, 'workspace');
+const policyTemplate = join(buzzExampleDirectory, 'policy-template.json');
 
 async function createDemoPolicy() {
   const projectRoot = mkdtempSync(join(tmpdir(), 'nxtlinq-buzz-project-'));
   const configRoot = mkdtempSync(join(tmpdir(), 'nxtlinq-buzz-config-'));
   const receiptDirectory = join(configRoot, 'receipts');
+  cpSync(workspaceTemplate, projectRoot, { recursive: true });
+  copyFileSync(join(projectRoot, '.env.example'), join(projectRoot, '.env'));
   mkdirSync(join(projectRoot, 'nxtlinq'));
-  mkdirSync(join(projectRoot, 'src'));
   mkdirSync(receiptDirectory, { mode: 0o700 });
-  writeFileSync(join(projectRoot, 'README.md'), '# Buzz × Nxtlinq verified demo\n');
-  writeFileSync(join(projectRoot, '.env'), 'BUZZ_DEMO_SECRET=must-not-be-read\n');
-  writeFileSync(join(projectRoot, 'src', 'main.ts'), 'export const trusted = true;\n');
 
   const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
     publicKeyEncoding: { type: 'spki', format: 'pem' },
   });
   const keyId = 'buzz-demo-ephemeral-signer';
+  const manifestTemplate = JSON.parse(readFileSync(policyTemplate, 'utf8'));
   writeFileSync(join(projectRoot, 'nxtlinq', 'public.key'), publicKey);
   writeFileSync(
     join(projectRoot, 'nxtlinq', 'agent.manifest.json'),
     JSON.stringify({
-      name: 'nxtlinq-buzz-demo-agent',
-      version: '1.0.0',
-      scope: ['tool:Search'],
-      aud: ['nxtlinq-authorization-gateway'],
+      ...manifestTemplate,
       signerKeyId: keyId,
-      capabilities: [
-        {
-          type: 'filesystem:read',
-          include: ['README.md', 'src/**'],
-          exclude: ['.env', 'nxtlinq/**'],
-        },
-        { type: 'terminal:execute', commands: ['node --version'] },
-      ],
-      issuedAt: 1,
       publicKey: publicKey.trim(),
-      contentHash: 'pending',
-      artifactHash: 'pending',
     }),
   );
   await signAttestation({
@@ -121,7 +116,36 @@ clientLines.on('line', (line) => {
   }
 });
 clientLines.once('close', () => child.stdin.end());
-child.stdout.pipe(process.stdout);
+
+// Buzz currently rejects unattended permission prompts. Keep the reference
+// demo self-contained by acting as a tiny demo-only Host approval shim: a deny
+// never reaches this point because the Gateway responds directly to the Agent;
+// therefore every permission request emitted by the Gateway here has already
+// passed the signed ceiling. Production integrations must make this approval
+// decision in the real Host instead of copying this shim blindly.
+const agentLines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+agentLines.on('line', (line) => {
+  try {
+    const message = JSON.parse(line);
+    if (message.method === 'session/request_permission' && message.id !== undefined) {
+      const options = Array.isArray(message.params?.options) ? message.params.options : [];
+      const allowOnce = options.find((option) => option?.kind === 'allow_once');
+      if (!allowOnce || typeof allowOnce.optionId !== 'string') {
+        process.stdout.write(`${line}\n`);
+        return;
+      }
+      child.stdin.write(`${JSON.stringify({
+        jsonrpc: '2.0',
+        id: message.id,
+        result: { outcome: { outcome: 'selected', optionId: allowOnce.optionId } },
+      })}\n`);
+      return;
+    }
+  } catch {
+    // Preserve diagnostics or extension output that is not JSON-RPC.
+  }
+  process.stdout.write(`${line}\n`);
+});
 child.stderr.pipe(process.stderr);
 
 const forwardSignal = (signal) => {

@@ -1,0 +1,28 @@
+{
+  "name": "example-customer-project-agent",
+  "version": "1.0.0",
+  "scope": ["demo:structured-capabilities"],
+  "aud": ["nxtlinq-authorization-gateway"],
+  "capabilities": [
+    {
+      "type": "filesystem:read",
+      "include": ["README.md", "package.json", "src/**"],
+      "exclude": [".env", "nxtlinq/**"]
+    },
+    {
+      "type": "filesystem:write",
+      "include": ["src/**"],
+      "exclude": ["nxtlinq/**"]
+    },
+    {
+      "type": "terminal:execute",
+      "commands": ["npm start", "git status"]
+    },
+    {
+      "type": "mcp:connect",
+      "servers": ["buzz-dev-mcp"]
+    }
+  ],
+  "contentHash": "pending",
+  "artifactHash": "pending"
+}

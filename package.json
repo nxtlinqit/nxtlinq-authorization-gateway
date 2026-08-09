@@ -1,6 +1,6 @@
 {
   "name": "@nxtlinq/authorization-gateway",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Protocol-neutral attestation-backed authorization boundary with an ACP adapter",
   "type": "module",
   "main": "dist/runtime.js",
@@ -20,11 +20,14 @@
     "build": "tsc",
     "demo": "npm run build && node examples/demo-client.mjs",
     "demo:buzz-agent": "npm run build && node examples/buzz-demo-launcher.mjs",
+    "demo:buzz-project:setup": "npm run build && node examples/buzz/setup-user-project.mjs",
+    "demo:buzz-project:reset": "node examples/buzz/reset-user-project.mjs",
+    "demo:buzz-project:verify": "node examples/buzz/verify-file-receipt.mjs",
     "demo:web": "npm run build && node examples/web-demo-server.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "prepare": "npm run build"
   },
-  "files": ["dist", "bin", "examples", "docs", "README.md"],
+  "files": ["dist", "bin", "examples", "docs", "README.md", "CHANGELOG.md"],
   "keywords": ["nxtlinq", "attest", "authorization", "acp", "proxy", "policy"],
   "engines": {
     "node": ">=22"

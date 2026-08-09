@@ -1,6 +1,6 @@
 # ACP Host Integration Guide
 
-Status: integration contract for `@nxtlinq/authorization-gateway` 0.2.x
+Status: integration contract for `@nxtlinq/authorization-gateway` 0.3.x
 
 This guide is for ACP hosts and orchestration systems such as Buzz. It defines
 the supported process boundary and the minimum configuration needed to place
@@ -82,6 +82,7 @@ Optional configuration:
 
 | Option | Meaning |
 |---|---|
+| `--check` | Verify project, trust, signature, and receipt destination without starting an Agent. |
 | `--audience <value>` | Expected signed audience. Default: `nxtlinq-authorization-gateway`. |
 | `--mode observe` | Record policy results without blocking validly bound sessions. |
 | `--mode enforce` | Enforce signed policy. This is the production default. |
@@ -155,7 +156,7 @@ Example authorization ceiling:
 {
   "signerKeyId": "project-owner-2026",
   "aud": ["nxtlinq-authorization-gateway"],
-  "scope": ["tool:Search"],
+  "scope": ["demo:structured-capabilities"],
   "capabilities": [
     {
       "type": "filesystem:read",
@@ -169,6 +170,10 @@ Example authorization ceiling:
   ]
 }
 ```
+
+The non-empty `scope` value is retained for Attest 3.x compatibility. This
+example is enforced through `capabilities`; the marker is not an authorization
+rule used by the Gateway flow.
 
 The corresponding trust store selects the authoritative public key:
 
@@ -289,7 +294,11 @@ The Host owns:
 The project authorization owner owns:
 
 - Manifest contents and signing authority.
-- Trust-store enrollment and revocation policy.
+
+The deployment operator owns trust-store enrollment and revocation. The
+project owner delivers a stable `signerKeyId` and verified public key, never
+the private key. Nxtlinq supplies the tooling and format, not the project's
+signer key.
 
 ## Security boundary
 
